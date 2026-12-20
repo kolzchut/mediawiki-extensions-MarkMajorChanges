@@ -26,6 +26,8 @@
 	"markmajorchanges-jira-parent-issue-doesnt-exist": "קריאה $1 לא קיימת בג'ירה. אנא בדקו שהכנסתם את המספר הנכון.",
 	"markmajorchanges-jira-parent-issue-is-closed": "קריאה $1 סגורה. לא ניתן להוסיף אליה שינויים.",
 	"markmajorchanges-generic-error": "אירעה שגיאה כלשהי. כנראה.",
+	"right-majorchanges-log": "צפייה ביומן השינויים המהותיים",
+	"action-majorchanges-log": "לצפות ביומן השינויים המהותיים",
 	"majorchangeslog": "יומן שינויים מהותיים",
 	"majorchanges-log": "צפיה ביומן שינויים מהותיים",
 	"majorchanges-log-filter": "סינון רשומות היומן",
