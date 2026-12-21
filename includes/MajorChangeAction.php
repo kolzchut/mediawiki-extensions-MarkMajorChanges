@@ -28,7 +28,6 @@ use UtfNormal\Validator;
 use Wikimedia\Message\MessageValue;
 use Wikimedia\Rdbms\DBError;
 use Wikimedia\Rdbms\IConnectionProvider;
-use Wikimedia\Rdbms\IDatabase;
 
 /**
  * Class MajorChangeAction
@@ -434,8 +433,10 @@ class MajorChangeAction extends FormAction {
 		try {
 			$saved = $this->saveTags();
 		} catch ( DBError $e ) {
-			// Nothing was saved, so no Jira issue is created and the form can be sent again
-			MWExceptionHandler::logException( $e );
+			// Drop the whole transaction, not only what saveTags() did: after a deadlock
+			// or a lost connection the database has done that already. Nothing is saved
+			// then, so no Jira issue is created and the form can be sent again.
+			MWExceptionHandler::rollbackPrimaryChangesAndLog( $e );
 			$this->getOutput()->addHTML( Html::errorBox(
 				$this->msg( 'markmajorchanges-tag-not-saved' )->escaped()
 			) );
@@ -811,10 +812,11 @@ class MajorChangeAction extends FormAction {
 	}
 
 	/**
-	 * Tag the latest revision and log it with the reason, both or neither
+	 * Tag the latest revision and log it with the reason
 	 *
 	 * @return bool False when the revision already had the tag, so nothing was saved
-	 * @throws DBError
+	 * @throws DBError The caller must then roll back the transaction, which can hold
+	 *  the tag without its log entry
 	 * @throws MWException
 	 */
 	protected function saveTags(): bool {
@@ -833,8 +835,7 @@ class MajorChangeAction extends FormAction {
 				}
 				$this->logTagAdded( $tags, $revId, $user, $reason );
 				return true;
-			},
-			IDatabase::ATOMIC_CANCELABLE
+			}
 		);
 	}
 

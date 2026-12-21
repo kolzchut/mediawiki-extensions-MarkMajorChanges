@@ -11,7 +11,6 @@ use MediaWiki\Request\FauxRequest;
 use MediaWiki\Status\Status;
 use MediaWikiIntegrationTestCase;
 use MWHttpRequest;
-use Wikimedia\Rdbms\DBUnexpectedError;
 use Wikimedia\TestingAccessWrapper;
 
 /**
@@ -52,10 +51,9 @@ class MajorChangeActionSaveTest extends MediaWikiIntegrationTestCase {
 	 *
 	 * @param string $uselang
 	 * @param int $jiraIssues How many Jira issues must be created
-	 * @param bool $logFails Whether saving the log entry fails
 	 * @return string The page's HTML
 	 */
-	private function sendForm( string $uselang, int $jiraIssues, bool $logFails = false ): string {
+	private function sendForm( string $uselang, int $jiraIssues ): string {
 		$this->context->setLanguage( $uselang );
 		$this->context->setOutput( new OutputPage( $this->context ) );
 
@@ -76,14 +74,10 @@ class MajorChangeActionSaveTest extends MediaWikiIntegrationTestCase {
 				$services->getConnectionProvider(),
 				$services->getRevisionLookup(),
 			] )
-			->onlyMethods( array_merge( [ 'getJiraApiRequestCreateIssue' ], $logFails ? [ 'logTagAdded' ] : [] ) )
+			->onlyMethods( [ 'getJiraApiRequestCreateIssue' ] )
 			->getMock();
 		$action->expects( $this->exactly( $jiraIssues ) )
 			->method( 'getJiraApiRequestCreateIssue' )->willReturn( $jira );
-		if ( $logFails ) {
-			$action->method( 'logTagAdded' )
-				->willThrowException( new DBUnexpectedError( $this->getDb(), 'the log table is gone' ) );
-		}
 		TestingAccessWrapper::newFromObject( $action )->reason = 'a reason';
 
 		$action->onSuccess();
@@ -146,20 +140,51 @@ class MajorChangeActionSaveTest extends MediaWikiIntegrationTestCase {
 	 * A tag without its log entry would make the next submit count as a repeat, so
 	 * neither is kept. No Jira issue is created, as before.
 	 *
+	 * The error is a real one, from a statement sent between the tag and its log entry.
+	 * The rollback must take the whole transaction, not go back to a savepoint: a MySQL
+	 * deadlock removes the savepoints too, and MediaWiki then loops until the request
+	 * times out. A real deadlock needs a second connection, which cannot see the
+	 * temporary tables that tests use, so the test checks for the full rollback.
+	 *
 	 * @dataProvider provideLanguages
 	 */
-	public function testFailedLogEntrySavesNothingAndSaysSo(
+	public function testDatabaseErrorSavesNothingAndSaysSo(
 		string $uselang, string $applied, string $already, string $failed
 	) {
-		$html = $this->sendForm( $uselang, 0, true );
+		$lbFactory = $this->getServiceContainer()->getDBLoadBalancerFactory();
+		$dbw = $lbFactory->getPrimaryDatabase();
+		$fail = true;
+		$fname = __METHOD__;
+		$this->setTemporaryHook( 'ChangeTagsAfterUpdateTags', static function () use ( $dbw, $fname, &$fail ) {
+			if ( $fail ) {
+				$dbw->newInsertQueryBuilder()->insertInto( 'logging' )
+					->row( [ 'no_such_column' => 1 ] )->caller( $fname )->execute();
+			}
+		} );
+
+		// As in a web request, where one transaction holds everything
+		$dbw->setFlag( DBO_TRX );
+		try {
+			$dbw->newInsertQueryBuilder()->insertInto( 'updatelog' )
+				->row( [ 'ul_key' => 'markmajorchanges-earlier-write' ] )->caller( __METHOD__ )->execute();
+			$html = $this->sendForm( $uselang, 0 );
+			$lbFactory->commitPrimaryChanges( __METHOD__ );
+		} finally {
+			$lbFactory->rollbackPrimaryChanges( __METHOD__ );
+			$dbw->clearFlag( DBO_TRX );
+		}
 
 		$this->assertStringContainsString( $failed, $html );
 		$this->assertStringContainsString( 'cdx-message--error', $html );
 		$this->assertStringNotContainsString( $applied, $html );
-		$this->assertStringNotContainsString( 'the log table is gone', $html );
+		$this->assertStringNotContainsString( 'no_such_column', $html );
 		$this->assertSame( [ 0, 0 ], $this->countSaved() );
+		$this->newSelectQueryBuilder()->select( 'ul_key' )->from( 'updatelog' )
+			->where( [ 'ul_key' => 'markmajorchanges-earlier-write' ] )->caller( __METHOD__ )
+			->assertEmptyResult();
 
 		// So the form can be sent again, as the page says
+		$fail = false;
 		$this->assertStringContainsString( $applied, $this->sendForm( $uselang, 1 ) );
 		$this->assertSame( [ 1, 1 ], $this->countSaved() );
 	}
