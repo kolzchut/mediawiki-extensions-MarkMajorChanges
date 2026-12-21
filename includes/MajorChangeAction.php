@@ -106,38 +106,56 @@ class MajorChangeAction extends FormAction {
 	 *   - For other pages: Creates standalone major change issues for each allowed language link
 	 *
 	 * @param string|null $parentIssueId Parent issue ID if creating a subtask
-	 * @return array Array of created issue keys or error messages, keyed by language code
+	 * @return array|null Array of created issue keys or error messages, keyed by language code,
+	 *  or null when Jira is not configured and no issue was attempted
 	 */
-	protected function createJiraIssues( ?string $parentIssueId ): array {
+	protected function createJiraIssues( ?string $parentIssueId ): ?array {
+		if ( !$this->isJiraConfigured() ) {
+			return null;
+		}
+
 		$results = [];
 		$allowedLanguages = $this->config->get( 'MarkMajorChangesLanguages' );
 
 		if ( $parentIssueId ) {
 			// Create a subtask under the specified parent issue using content language
 			$langCode = $this->contentLanguage->getCode();
-			$request = $this->getJiraApiRequestCreateIssue( $parentIssueId, $langCode );
-			$status = $request->execute();
-			$results[$langCode] = $this->handleJiraResponse( $status, $request );
+			$results[$langCode] = $this->createJiraIssue( $parentIssueId, $langCode );
 		} elseif ( $this->isNamespaceExemptFromLangLinks() ) {
 			// For exempt namespaces, always create issues for all allowed languages
 			// regardless of whether the page has language links
 			foreach ( $allowedLanguages as $langCode ) {
-				$request = $this->getJiraApiRequestCreateIssue( null, $langCode );
-				$status = $request->execute();
-				$results[$langCode] = $this->handleJiraResponse( $status, $request );
+				$results[$langCode] = $this->createJiraIssue( null, $langCode );
 			}
 		} else {
 			// For non-exempt namespaces, create issues only for existing allowed language links
 			$pageLangLinks = $this->getPageLankLinks();
 
 			foreach ( $pageLangLinks as $langCode => $title ) {
-				$request = $this->getJiraApiRequestCreateIssue( null, $langCode );
-				$status = $request->execute();
-				$results[$langCode] = $this->handleJiraResponse( $status, $request );
+				$results[$langCode] = $this->createJiraIssue( null, $langCode );
 			}
 		}
 
 		return $results;
+	}
+
+	/**
+	 * Create one Jira issue
+	 *
+	 * @param string|null $parentIssueId If provided, creates a subtask linked to this parent
+	 * @param string $langCode Language code for setting the language field
+	 * @return array The created issue's key, or an error message
+	 */
+	private function createJiraIssue( ?string $parentIssueId, string $langCode ): array {
+		$request = $this->getJiraApiRequestCreateIssue( $parentIssueId, $langCode );
+		if ( !$request ) {
+			return [
+				'status' => 'error',
+				'message' => $this->msg( 'markmajorchanges-jira-not-configured' )->text()
+			];
+		}
+		$status = $request->execute();
+		return $this->handleJiraResponse( $status, $request );
 	}
 
 	/**
@@ -280,7 +298,10 @@ class MajorChangeAction extends FormAction {
 		$jiraIssueId = !empty( $jiraIssueId ) ? trim( $jiraIssueId ) : $jiraIssueId;
 		if ( $jiraIssueId ) {
 			$issueRequest = $this->performJiraIssueRequest( $jiraIssueId );
-			if ( !$this->jiraIssueExists( $issueRequest ) ) {
+			if ( !$issueRequest ) {
+				// The parent issue cannot be checked, so it is refused rather than trusted
+				return Status::newFatal( 'markmajorchanges-jira-not-configured' );
+			} elseif ( !$this->jiraIssueExists( $issueRequest ) ) {
 				return Status::newFatal( 'markmajorchanges-jira-parent-issue-doesnt-exist', $jiraIssueId );
 			} elseif ( !$this->jiraIssueOpen( $issueRequest ) ) {
 				return Status::newFatal( 'markmajorchanges-jira-parent-issue-is-closed', $jiraIssueId );
@@ -340,11 +361,17 @@ class MajorChangeAction extends FormAction {
 
 		$parentIssueId = $this->getRequest()->getText( 'wpjira_issue_id' );
 		$results = $this->createJiraIssues( $parentIssueId );
+		if ( $results === null ) {
+			// The change tag was saved, but no Jira issue was even attempted
+			$this->getOutput()->addHTML( Html::warningBox(
+				$this->msg( 'markmajorchanges-jira-not-configured' )->escaped()
+			) );
+		}
 
 		// Show error messages for any failed issues. The change tag was saved,
 		// but a Jira issue could not be created — surface that as an error box
 		// rather than plain text so the editor is not misled by the success page.
-		foreach ( $results as $langCode => $result ) {
+		foreach ( $results ?? [] as $langCode => $result ) {
 			if ( $result['status'] === 'error' ) {
 				$this->getOutput()->addHTML( Html::errorBox(
 					$this->msg( 'markmajorchanges-jira-error', $result['message'], $langCode )->parse()
@@ -369,20 +396,27 @@ class MajorChangeAction extends FormAction {
 	 *
 	 * @param string|null $parentIssueId If provided, creates a subtask linked to this parent
 	 * @param string|null $langCode Language code for setting the language field
-	 * @return MWHttpRequest|null
+	 * @return MWHttpRequest|null Null when Jira is not configured
 	 */
 	protected function getJiraApiRequestCreateIssue(
 		?string $parentIssueId = null, ?string $langCode = null ): ?MWHttpRequest {
+		// Building the fields makes its own Jira call (the reporter lookup), so skip it
+		if ( !$this->isJiraConfigured() ) {
+			return null;
+		}
 		return $this->getJiraApiRequest( 'issue', $this->getJiraCreateIssueFields( $parentIssueId, $langCode ) );
 	}
 
 	/**
 	 * @param string $issueKey
 	 *
-	 * @return MWHttpRequest|null
+	 * @return MWHttpRequest|null Null when Jira is not configured
 	 */
 	private function performJiraIssueRequest( string $issueKey ): ?MWHttpRequest {
 		$request = $this->getJiraApiRequest( "issue/$issueKey" );
+		if ( !$request ) {
+			return null;
+		}
 		$request->execute();
 		return $request;
 	}
@@ -415,15 +449,35 @@ class MajorChangeAction extends FormAction {
 	}
 
 	/**
+	 * Whether Jira has a URL and credentials to use. The site sets an unset value to
+	 * an empty string, not null, so an empty or blank value counts as not configured.
+	 *
+	 * @return bool
+	 */
+	private function isJiraConfigured(): bool {
+		$jiraConf = $this->config->get( 'MarkMajorChangesJiraConf' );
+		if ( !is_array( $jiraConf ) ) {
+			return false;
+		}
+		foreach ( [ 'url', 'username', 'password' ] as $key ) {
+			$value = $jiraConf[$key] ?? null;
+			if ( !is_string( $value ) || trim( $value ) === '' ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
 	 * @param string $urlPath
 	 * @param array $postData
 	 *
-	 * @return MWHttpRequest
+	 * @return MWHttpRequest|null Null when Jira is not configured
 	 */
 	private function getJiraApiRequest( string $urlPath, array $postData = [] ): ?MWHttpRequest {
 		$request = null;
 		$jiraConf = $this->config->get( 'MarkMajorChangesJiraConf' );
-		if ( isset( $jiraConf['password'] ) ) {
+		if ( $this->isJiraConfigured() ) {
 			$request = $this->httpRequestFactory->create( $jiraConf['url'] . '/rest/api/2/' . $urlPath, [
 				'method' => empty( $postData ) ? 'GET' : 'POST',
 				'username' => $jiraConf['username'],
@@ -466,6 +520,9 @@ class MajorChangeAction extends FormAction {
 		$accountId = null;
 		if ( !empty( $email ) ) {
 			$request = $this->getJiraApiRequest( 'user/search?query=' . $email );
+			if ( !$request ) {
+				return null;
+			}
 			$request->execute();
 			$content = $this->getResponseContent( $request );
 			if ( is_array( $content ) && isset( $content[0]->accountId ) ) {
