@@ -68,6 +68,9 @@ class MajorChangeActionJiraResponseTest extends MediaWikiUnitTestCase {
 			}
 			return $message;
 		} );
+		$language = $this->createMock( Language::class );
+		$language->method( 'truncateForVisual' )->willReturnArgument( 0 );
+		$context->method( 'getLanguage' )->willReturn( $language );
 
 		$factory = $this->createMock( HttpRequestFactory::class );
 		if ( $jiraResponse ) {

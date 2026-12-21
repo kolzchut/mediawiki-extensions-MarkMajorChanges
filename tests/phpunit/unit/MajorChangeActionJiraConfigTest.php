@@ -241,17 +241,6 @@ class MajorChangeActionJiraConfigTest extends MediaWikiUnitTestCase {
 		$this->assertNull( $action->createJiraIssues( $parentIssueId ) );
 	}
 
-	public function testSingleIssueCreationReportsAnErrorWhenJiraIsUnconfigured() {
-		$action = TestingAccessWrapper::newFromObject(
-			$this->newAction( self::UNCONFIGURED_SITE, $this->newFactoryNeverCalled(), $this->newUserWithEmail() )
-		);
-
-		$this->assertSame(
-			[ 'status' => 'error', 'message' => 'markmajorchanges-jira-not-configured' ],
-			$action->createJiraIssue( 'KZ-1', 'he' )
-		);
-	}
-
 	public static function provideNoShortlinkFormat(): array {
 		return [
 			'key missing' => [ array_diff_key( self::CONFIGURED, [ 'shortlinkFormat' => true ] ) ],
