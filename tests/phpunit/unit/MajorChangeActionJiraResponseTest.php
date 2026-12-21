@@ -191,6 +191,9 @@ class MajorChangeActionJiraResponseTest extends MediaWikiUnitTestCase {
 		return self::NOT_JIRA_JSON + [
 			'JSON object without a key' => [ '{"id":"10042"}' ],
 			'JSON object with a non-string key' => [ '{"key":{"id":1}}' ],
+			'JSON object with an empty key' => [ '{"key":""}' ],
+			'JSON object with markup for a key' => [ '{"key":"<b>KZ-42</b>"}' ],
+			'JSON object with a newline after the key' => [ '{"key":"KZ-42\\n"}' ],
 		];
 	}
 

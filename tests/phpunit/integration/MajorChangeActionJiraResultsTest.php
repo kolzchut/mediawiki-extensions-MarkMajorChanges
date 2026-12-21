@@ -209,26 +209,80 @@ class MajorChangeActionJiraResultsTest extends MediaWikiIntegrationTestCase {
 		}
 	}
 
+	public static function provideMixedResultTexts(): array {
+		return [
+			'English' => [
+				'en',
+				"Jira issue KZ-42 was created for language code 'ar'.",
+				"whether a Jira issue was created for language code 'ru'.",
+				"Error creating Jira issue for language code 'en': refused",
+				'Do not send this form again: it would create a duplicate for each language whose issue was ' .
+					'already created. If an issue is missing, create it directly in Jira.',
+			],
+			'Hebrew' => [
+				'he',
+				"פניה KZ-42 נוצרה בג'ירה עבור קוד שפה 'ar'.",
+				"לא ברור אם נוצרה פניה בג'ירה עבור קוד שפה 'ru'.",
+				"לא ניתן היה ליצור פניה חדשה בג'ירה עבור קוד שפה 'en': refused",
+				'אל תשלחו את הטופס שוב: שליחה נוספת תיצור פניה כפולה עבור כל שפה שכבר נוצרה לה פניה. ' .
+					"אם חסרה פניה, צרו אותה ישירות בג'ירה.",
+			],
+		];
+	}
+
 	/**
-	 * One submit can create several issues. Each box names its own language, and the
-	 * issue that was created gets no box.
+	 * One submit can create several issues, and sending the form again creates all of
+	 * them again. So the page names each issue that was created, and tells the editor
+	 * not to send the form again but to create a missing one in Jira (kolzchut/kz-mediawiki-main#432).
+	 *
+	 * @dataProvider provideMixedResultTexts
 	 */
-	public function testMixedResultsAreReportedPerLanguage() {
+	public function testMixedResultsAreReportedPerLanguage(
+		string $uselang, string $created, string $unknown, string $failed, string $whatToDo
+	) {
 		$this->overrideConfigValue( 'MarkMajorChangesLanguages', [ 'ar', 'ru', 'en' ] );
 
-		$html = $this->renderSuccessPageForAnswers( 'en', [
+		$html = $this->renderSuccessPageForAnswers( $uselang, [
 			$this->newJiraResponse( Status::newGood(), '{"key":"KZ-42"}' ),
 			$this->newJiraResponse( Status::newFatal( 'http-bad-status', 504, 'Gateway Timeout' ), 'lost' ),
 			$this->newJiraResponse( Status::newFatal( 'http-bad-status', 400, 'Bad Request' ), 'refused' ),
 		] );
 
 		$text = html_entity_decode( strip_tags( $html ), ENT_QUOTES );
-		$this->assertStringContainsString( "whether a Jira issue was created for language code 'ru'.", $text );
-		$this->assertStringContainsString( 'Cause: lost', $text );
-		$this->assertStringContainsString( "Error creating Jira issue for language code 'en': refused", $text );
-		$this->assertStringNotContainsString( "'ar'", $text );
-		$this->assertSame( 1, substr_count( $html, 'cdx-message--warning' ) );
+		$this->assertStringContainsString( $created, $text );
+		$this->assertStringContainsString( $unknown, $text );
+		$this->assertStringContainsString( ': lost', $text );
+		$this->assertStringContainsString( $failed, $text );
+		$this->assertSame( 1, substr_count( $text, $whatToDo ) );
+		// The saved change tag has a success box too
+		$this->assertSame( 2, substr_count( $html, 'cdx-message--success' ) );
+		// The unknown result, and the request not to send the form again
+		$this->assertSame( 2, substr_count( $html, 'cdx-message--warning' ) );
 		$this->assertSame( 1, substr_count( $html, 'cdx-message--error' ) );
+	}
+
+	public static function provideUniformResults(): array {
+		return [
+			'all created' => [ Status::newGood(), 2 ],
+			'none created' => [ Status::newFatal( 'http-bad-status', 400, 'Bad Request' ), 0 ],
+		];
+	}
+
+	/**
+	 * Without a created issue beside a missing one, there is nothing to warn about.
+	 *
+	 * @dataProvider provideUniformResults
+	 */
+	public function testUniformResultsDoNotWarnAgainstSendingAgain( Status $status, int $created ) {
+		$this->overrideConfigValue( 'MarkMajorChangesLanguages', [ 'ar', 'ru' ] );
+
+		$html = $this->renderSuccessPageForAnswers( 'en', [
+			$this->newJiraResponse( $status, '{"key":"KZ-42"}' ),
+			$this->newJiraResponse( $status, '{"key":"KZ-43"}' ),
+		] );
+
+		$this->assertSame( $created, preg_match_all( '/Jira issue KZ-4[23] was created/', $html ) );
+		$this->assertStringNotContainsString( 'Do not send this form again', $html );
 	}
 
 	public static function provideFailuresWithoutABody(): array {

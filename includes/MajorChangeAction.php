@@ -49,6 +49,9 @@ class MajorChangeAction extends FormAction {
 	/** Longest error text shown to the editor, in characters, ellipsis included */
 	private const MAX_JIRA_ERROR_LENGTH = 500;
 
+	/** The form of the key Jira gives a new issue, such as "KZ-123" */
+	private const CREATED_KEY_PATTERN = '/^[A-Z][A-Z0-9_]{0,254}-[0-9]{1,19}$/D';
+
 	/**
 	 * How curl words a connection that was never made: a DNS failure or a refused
 	 * connection, to Jira or to a proxy. Core passes on only the text, not the error
@@ -186,7 +189,9 @@ class MajorChangeAction extends FormAction {
 		// as a proxy's error page or an empty redirect, so the key is checked. Jira
 		// may still have created the issue, so this is not reported as a failure.
 		$response = json_decode( $request->getContent() );
-		if ( !is_object( $response ) || !isset( $response->key ) || !is_string( $response->key ) ) {
+		if ( !is_object( $response ) || !isset( $response->key ) || !is_string( $response->key )
+			|| !preg_match( self::CREATED_KEY_PATTERN, $response->key )
+		) {
 			return [
 				'status' => 'unknown',
 				'message' => $this->msg( 'markmajorchanges-jira-unreadable-response' )->text()
@@ -438,10 +443,9 @@ class MajorChangeAction extends FormAction {
 			) );
 		}
 
-		// Show a box for every issue that was not confirmed. The change tag was
-		// saved, but a Jira issue was not created, or may not have been — surface
-		// that in a box rather than plain text so the editor is not misled by the
-		// success page.
+		// Show a box for every issue. The change tag was saved, but a Jira issue may
+		// not have been created — surface that in a box rather than plain text so the
+		// editor is not misled by the success page.
 		foreach ( $results ?? [] as $langCode => $result ) {
 			// The message may be Jira's raw error body, which is untrusted upstream
 			// text, so it is shown as it came rather than parsed as wikitext
@@ -456,7 +460,23 @@ class MajorChangeAction extends FormAction {
 					$this->msg( 'markmajorchanges-jira-result-unknown' )
 						->plaintextParams( $result['message'], $langCode )->parse()
 				) );
+			} else {
+				// Not a link: the configured URL can be Atlassian's API gateway, which
+				// has no page for an issue
+				$this->getOutput()->addHTML( Html::successBox(
+					$this->msg( 'markmajorchanges-jira-created' )
+						->plaintextParams( $result['key'], $langCode )->parse()
+				) );
 			}
+		}
+
+		// The form always creates an issue for every language, so sending it again for
+		// the ones that are missing would duplicate the rest
+		$statuses = array_unique( array_column( $results ?? [], 'status' ) );
+		if ( count( $statuses ) > 1 && in_array( 'success', $statuses ) ) {
+			$this->getOutput()->addHTML( Html::warningBox(
+				$this->msg( 'markmajorchanges-jira-partly-created' )->escaped()
+			) );
 		}
 
 		$this->getOutput()->addReturnTo( $this->getTitle() );
