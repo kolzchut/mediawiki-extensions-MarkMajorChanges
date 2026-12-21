@@ -144,7 +144,9 @@ class MajorChangeAction extends FormAction {
 	 *
 	 * @param string|null $parentIssueId If provided, creates a subtask linked to this parent
 	 * @param string $langCode Language code for setting the language field
-	 * @return array The created issue's key, or an error message
+	 * @return array The created issue's key, or an error message. The status is
+	 *  'success', 'error' (no issue was created) or 'unknown' (Jira's answer could
+	 *  not be read, so the issue may exist)
 	 */
 	private function createJiraIssue( ?string $parentIssueId, string $langCode ): array {
 		$request = $this->getJiraApiRequestCreateIssue( $parentIssueId, $langCode );
@@ -171,11 +173,12 @@ class MajorChangeAction extends FormAction {
 			];
 		}
 		// A success status can still carry a body that is not Jira's answer, such
-		// as a proxy's error page or an empty redirect, so the key is checked
+		// as a proxy's error page or an empty redirect, so the key is checked. Jira
+		// may still have created the issue, so this is not reported as a failure.
 		$response = json_decode( $request->getContent() );
 		if ( !is_object( $response ) || !isset( $response->key ) || !is_string( $response->key ) ) {
 			return [
-				'status' => 'error',
+				'status' => 'unknown',
 				'message' => $this->msg( 'markmajorchanges-jira-unreadable-response' )->text()
 			];
 		}
@@ -377,13 +380,23 @@ class MajorChangeAction extends FormAction {
 			) );
 		}
 
-		// Show error messages for any failed issues. The change tag was saved,
-		// but a Jira issue could not be created — surface that as an error box
-		// rather than plain text so the editor is not misled by the success page.
+		// Show a box for every issue that was not confirmed. The change tag was
+		// saved, but a Jira issue was not created, or may not have been — surface
+		// that in a box rather than plain text so the editor is not misled by the
+		// success page.
 		foreach ( $results ?? [] as $langCode => $result ) {
+			// The message may be Jira's raw error body, which is untrusted upstream
+			// text, so it is shown as it came rather than parsed as wikitext
 			if ( $result['status'] === 'error' ) {
 				$this->getOutput()->addHTML( Html::errorBox(
-					$this->msg( 'markmajorchanges-jira-error', $result['message'], $langCode )->parse()
+					$this->msg( 'markmajorchanges-jira-error' )
+						->plaintextParams( $result['message'], $langCode )->parse()
+				) );
+			} elseif ( $result['status'] === 'unknown' ) {
+				// Jira may have created the issue, so the wrapper claims no failure
+				$this->getOutput()->addHTML( Html::warningBox(
+					$this->msg( 'markmajorchanges-jira-result-unknown' )
+						->plaintextParams( $result['message'], $langCode )->parse()
 				) );
 			}
 		}
@@ -560,16 +573,20 @@ class MajorChangeAction extends FormAction {
 	}
 
 	/**
-	 * @return string a short URL for Jira's tiny URL field
+	 * @return string|null a short URL for Jira's tiny URL field, or null when no
+	 *  shortlinkFormat is configured
 	 */
 	private function getShortUrl(): ?string {
 		$jiraConf = $this->config->get( 'MarkMajorChangesJiraConf' );
-		$shortlinkFormat = $jiraConf['shortlinkFormat'];
+		// The key is optional: a config without it gets no short URL, not a warning
+		$shortlinkFormat = $jiraConf['shortlinkFormat'] ?? null;
+		if ( !is_string( $shortlinkFormat ) || $shortlinkFormat === '' ) {
+			return null;
+		}
 		$articleId = $this->getTitle()->getArticleID();
 		$lang = $this->getLanguage()->getHtmlCode();
 
-		return $shortlinkFormat ?
-			str_replace( [ '$articleId', '$lang' ], [ $articleId, $lang ], $shortlinkFormat ) : null;
+		return str_replace( [ '$articleId', '$lang' ], [ $articleId, $lang ], $shortlinkFormat );
 	}
 
 	/**

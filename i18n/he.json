@@ -27,6 +27,7 @@
 	"markmajorchanges-jira-parent-issue-is-closed": "קריאה $1 סגורה. לא ניתן להוסיף אליה שינויים.",
 	"markmajorchanges-jira-not-configured": "ג'ירה אינה מוגדרת באתר זה, ולכן לא נוצרה ולא נבדקה פניה בג'ירה.",
 	"markmajorchanges-jira-unreadable-response": "לא ניתן היה לקרוא את התשובה של ג'ירה, ולכן לא ידוע אם הפניה נוצרה. אנא בדקו בג'ירה לפני שתנסו שוב.",
+	"markmajorchanges-jira-result-unknown": "לא ברור אם נוצרה פניה בג'ירה עבור קוד שפה '$2': $1",
 	"markmajorchanges-generic-error": "אירעה שגיאה כלשהי. כנראה.",
 	"majorchangeslog": "יומן שינויים מהותיים",
 	"majorchanges-log": "צפיה ביומן שינויים מהותיים",
