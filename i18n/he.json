@@ -28,6 +28,8 @@
 	"markmajorchanges-jira-not-configured": "ג'ירה אינה מוגדרת באתר זה, ולכן לא נוצרה ולא נבדקה פניה בג'ירה.",
 	"markmajorchanges-jira-unreadable-response": "לא ניתן היה לקרוא את התשובה של ג'ירה.",
 	"markmajorchanges-jira-result-unknown": "לא ברור אם נוצרה פניה בג'ירה עבור קוד שפה '$2'. אנא בדקו בג'ירה לפני שתנסו שוב, כדי לא ליצור פניה כפולה. הסיבה: $1",
+	"markmajorchanges-jira-created": "פניה $1 נוצרה בג'ירה עבור קוד שפה '$2'.",
+	"markmajorchanges-jira-partly-created": "אל תשלחו את הטופס שוב, כדי לא ליצור פניה כפולה בשפות שבהן כבר נוצרה פניה.",
 	"markmajorchanges-generic-error": "אירעה שגיאה כלשהי. כנראה.",
 	"majorchangeslog": "יומן שינויים מהותיים",
 	"majorchanges-log": "צפיה ביומן שינויים מהותיים",
