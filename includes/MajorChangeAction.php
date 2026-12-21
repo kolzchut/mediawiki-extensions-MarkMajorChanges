@@ -25,6 +25,7 @@ use MWExceptionHandler;
 use MWHttpRequest;
 use PermissionsError;
 use UtfNormal\Validator;
+use Wikimedia\Message\MessageValue;
 use Wikimedia\Rdbms\IConnectionProvider;
 
 /**
@@ -47,6 +48,14 @@ class MajorChangeAction extends FormAction {
 
 	/** Longest error text shown to the editor, in characters, ellipsis included */
 	private const MAX_JIRA_ERROR_LENGTH = 500;
+
+	/**
+	 * How curl words a connection that was never made: a DNS failure or a refused
+	 * connection, to Jira or to a proxy. Core passes on only the text, not the error
+	 * number. A wording not listed here counts as unknown, which is the safe side.
+	 */
+	private const NEVER_CONNECTED_PATTERN =
+		"/^(Failed to connect to|Could not connect to|Couldn't connect to|Could not resolve|Couldn't resolve) /i";
 
 	// Constants for issue types
 	/** Issue type ID for standalone major change issues (used when no parent ID is provided) */
@@ -149,9 +158,8 @@ class MajorChangeAction extends FormAction {
 	 *
 	 * @param string|null $parentIssueId If provided, creates a subtask linked to this parent
 	 * @param string $langCode Language code for setting the language field
-	 * @return array The created issue's key, or an error message. The status is
-	 *  'success', 'error' (no issue was created) or 'unknown' (Jira's answer could
-	 *  not be read, so the issue may exist)
+	 * @return array The created issue's key, or an error message. See
+	 *  handleJiraResponse() for what each status means
 	 */
 	private function createJiraIssue( ?string $parentIssueId, string $langCode ): array {
 		$request = $this->getJiraApiRequestCreateIssue( $parentIssueId, $langCode );
@@ -162,12 +170,15 @@ class MajorChangeAction extends FormAction {
 	/**
 	 * @param Status $status
 	 * @param MWHttpRequest $request
-	 * @return array
+	 * @return array The status is one of:
+	 *  - 'success': Jira gave the new issue's key
+	 *  - 'error': the request was refused or never reached Jira, so no issue was created
+	 *  - 'unknown': no definite answer came back, so the issue may exist
 	 */
 	protected function handleJiraResponse( $status, $request ): array {
 		if ( count( $status->getErrors() ) > 0 ) {
 			return [
-				'status' => 'error',
+				'status' => $this->isDefiniteJiraFailure( $status, $request ) ? 'error' : 'unknown',
 				'message' => $this->getJiraFailureText( $status, $request )
 			];
 		}
@@ -185,6 +196,33 @@ class MajorChangeAction extends FormAction {
 			'status' => 'success',
 			'key' => $response->key
 		];
+	}
+
+	/**
+	 * Whether it is certain that a failed create request created no issue. When in
+	 * doubt the answer is no: an editor who is told "not created" tries again, and
+	 * that makes a duplicate if Jira had already acted on the request.
+	 *
+	 * @param Status $status A status with at least one error
+	 * @param MWHttpRequest $request
+	 * @return bool
+	 */
+	private function isDefiniteJiraFailure( Status $status, MWHttpRequest $request ): bool {
+		// The first error names the cause; see getJiraFailureText()
+		$cause = MessageValue::newFromSpecifier( $status->getMessages()[0] );
+		if ( $cause->getKey() === 'http-invalid-url' ) {
+			// Core refuses such a URL without sending anything
+			return true;
+		}
+		if ( $cause->getKey() === 'http-curl-error' ) {
+			$curlError = (string)$cause->getParams()[0]->getValue();
+			return (bool)preg_match( self::NEVER_CONNECTED_PATTERN, $curlError );
+		}
+		// Only a 4xx says the request was refused. A 502 or 504 is a proxy that lost
+		// Jira's answer. A 503 can be that too, and a 500 can come from a step that
+		// runs after Jira saved the issue. A timeout has no HTTP status, so it is 0.
+		$httpStatus = $request->getStatus();
+		return $httpStatus >= 400 && $httpStatus < 500;
 	}
 
 	/**

@@ -209,6 +209,60 @@ class MajorChangeActionJiraResponseTest extends MediaWikiUnitTestCase {
 		);
 	}
 
+	public static function provideFailedCreations(): array {
+		// MediaWiki adds the "0 Error" status after every request that got no answer
+		$noAnswer = [ 'http-bad-status', '0', 'Error' ];
+		$curl = static fn ( string $error ) => [ [ 'http-curl-error', $error ], $noAnswer ];
+		return [
+			// Refused, or never sent: no issue was created
+			'HTTP 400' => [ 400, [ [ 'http-bad-status', '400', 'Bad Request' ] ], 'error' ],
+			'HTTP 401' => [ 401, [ [ 'http-bad-status', '401', 'Unauthorized' ] ], 'error' ],
+			'HTTP 403' => [ 403, [ [ 'http-bad-status', '403', 'Forbidden' ] ], 'error' ],
+			'HTTP 404' => [ 404, [ [ 'http-bad-status', '404', 'Not Found' ] ], 'error' ],
+			'HTTP 429' => [ 429, [ [ 'http-bad-status', '429', 'Too Many Requests' ] ], 'error' ],
+			'refused connection' => [
+				0,
+				$curl( 'Failed to connect to jira.example.test port 443 after 3 ms: Could not connect to server' ),
+				'error'
+			],
+			'refused connection, older curl' => [ 0, $curl( "Couldn't connect to server" ), 'error' ],
+			'DNS failure' => [ 0, $curl( 'Could not resolve host: jira.example.test' ), 'error' ],
+			'proxy DNS failure' => [ 0, $curl( 'Could not resolve proxy: proxy.example.test' ), 'error' ],
+			// execute() stops at the invalid URL, before the "0 Error" is added
+			'invalid URL' => [ 0, [ [ 'http-invalid-url', 'jira/rest/api/2/issue' ] ], 'error' ],
+			// No definite answer: Jira may have created the issue
+			'HTTP 500' => [ 500, [ [ 'http-bad-status', '500', 'Internal Server Error' ] ], 'unknown' ],
+			'HTTP 502' => [ 502, [ [ 'http-bad-status', '502', 'Bad Gateway' ] ], 'unknown' ],
+			'HTTP 503' => [ 503, [ [ 'http-bad-status', '503', 'Service Unavailable' ] ], 'unknown' ],
+			'HTTP 504' => [ 504, [ [ 'http-bad-status', '504', 'Gateway Timeout' ] ], 'unknown' ],
+			'timeout' => [ 0, [ [ 'http-timed-out', self::JIRA_URL ], $noAnswer ], 'unknown' ],
+			'empty reply' => [ 0, $curl( 'Empty reply from server' ), 'unknown' ],
+			'connection reset' => [ 0, $curl( 'Recv failure: Connection reset by peer' ), 'unknown' ],
+			'curl error without a text' => [ 0, $curl( '' ), 'unknown' ],
+			'request error without curl' => [ 0, [ [ 'http-request-error' ], $noAnswer ], 'unknown' ],
+		];
+	}
+
+	/**
+	 * Only a refusal, or a request that never reached Jira, proves that no issue was
+	 * created. Every other failure leaves that open (kolzchut/kz-mediawiki-main#422).
+	 *
+	 * @dataProvider provideFailedCreations
+	 */
+	public function testFailedCreationIsAnErrorOnlyWhenDefinite(
+		int $httpStatus, array $errors, string $expected
+	) {
+		$action = TestingAccessWrapper::newFromObject( $this->newAction() );
+		$status = Status::newGood();
+		foreach ( $errors as $error ) {
+			$status->fatal( ...$error );
+		}
+
+		$result = $action->handleJiraResponse( $status, $this->newJiraResponse( $httpStatus, 'the cause' ) );
+
+		$this->assertSame( [ 'status' => $expected, 'message' => 'the cause' ], $result );
+	}
+
 	public function testFailedCreationStillReportsJirasBody() {
 		$action = TestingAccessWrapper::newFromObject( $this->newAction() );
 		$body = '{"errorMessages":[],"errors":{"summary":"required"}}';
