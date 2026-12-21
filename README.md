@@ -22,7 +22,7 @@ Also adds an API query, majorchangeslogevents, used this way:
 It uses the same parameters as ```logevents```, but sets the action as tag/update and adds a URL.
 
 ## Configuration
-1. `$wgMarkMajorChangesLanguages` - the languages for which major changes will be created in Jira.
+1. `$wgMarkMajorChangesLanguages` - the languages for which major changes will be created in Jira. A site value replaces the default (`ar` and `ru`).
 2. `$wgMarkMajorChangesJiraConf` - the configuration for the Jira API. See `extension.json` for details.
 3. `$wgMarkMajorChangesLangLinksExemptNamespaces` - array of namespace IDs where pages don't need to have language links for the major change action to be available. In such namespaces, Jira issues will always be created for all languages in `$wgMarkMajorChangesLanguages`, regardless of whether the page has language links.
 4. It is possible to edit `[[MediaWiki:markmajorchanges-field-reason-options]]` to change the list

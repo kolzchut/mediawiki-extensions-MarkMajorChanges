@@ -43,7 +43,8 @@
 			}
 		},
 		"MarkMajorChangesLanguages": {
-			"value": ["ar", "ru"]
+			"value": ["ar", "ru"],
+			"merge_strategy": "provide_default"
 		},
 		"MarkMajorChangesLangLinksExemptNamespaces": {
 			"value": []
