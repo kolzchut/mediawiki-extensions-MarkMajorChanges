@@ -24,6 +24,7 @@ use MWException;
 use MWExceptionHandler;
 use MWHttpRequest;
 use PermissionsError;
+use UtfNormal\Validator;
 use Wikimedia\Rdbms\IConnectionProvider;
 
 /**
@@ -50,6 +51,9 @@ class MajorChangeAction extends FormAction {
 
 	/** Issue type ID for subtasks (used when a parent ID is provided) */
 	private const ISSUE_TYPE_SUBTASK = '10001';
+
+	/** Longest error text shown to the editor, in characters, ellipsis included */
+	private const MAX_JIRA_ERROR_LENGTH = 500;
 
 	/** @var string|array|null */
 	private $reason;
@@ -140,7 +144,8 @@ class MajorChangeAction extends FormAction {
 	}
 
 	/**
-	 * Create one Jira issue
+	 * Create one Jira issue. Only createJiraIssues() calls this, and it has already
+	 * checked that Jira is configured.
 	 *
 	 * @param string|null $parentIssueId If provided, creates a subtask linked to this parent
 	 * @param string $langCode Language code for setting the language field
@@ -150,12 +155,6 @@ class MajorChangeAction extends FormAction {
 	 */
 	private function createJiraIssue( ?string $parentIssueId, string $langCode ): array {
 		$request = $this->getJiraApiRequestCreateIssue( $parentIssueId, $langCode );
-		if ( !$request ) {
-			return [
-				'status' => 'error',
-				'message' => $this->msg( 'markmajorchanges-jira-not-configured' )->text()
-			];
-		}
 		$status = $request->execute();
 		return $this->handleJiraResponse( $status, $request );
 	}
@@ -169,7 +168,7 @@ class MajorChangeAction extends FormAction {
 		if ( count( $status->getErrors() ) > 0 ) {
 			return [
 				'status' => 'error',
-				'message' => $request->getContent()
+				'message' => $this->getJiraFailureText( $status, $request )
 			];
 		}
 		// A success status can still carry a body that is not Jira's answer, such
@@ -186,6 +185,27 @@ class MajorChangeAction extends FormAction {
 			'status' => 'success',
 			'key' => $response->key
 		];
+	}
+
+	/**
+	 * What to tell the editor about a failed Jira request: Jira's own answer, or the
+	 * request's error when there is no answer, as after a timeout.
+	 *
+	 * @param Status $status A status with at least one error
+	 * @param MWHttpRequest $request
+	 * @return string Untrusted plain text, never empty and at most
+	 *  MAX_JIRA_ERROR_LENGTH characters long
+	 */
+	private function getJiraFailureText( Status $status, MWHttpRequest $request ): string {
+		// Escaping a body that is not valid UTF-8 would leave an empty string
+		$text = trim( Validator::cleanUp( $request->getContent() ) );
+		if ( $text === '' ) {
+			// A failed connection gives two errors, and only the first names the
+			// cause: the second is a generic "0 Error". Not text(), which would
+			// expand any wikitext in a reason phrase sent by the server.
+			$text = trim( $this->msg( $status->getMessages()[0] )->plain() );
+		}
+		return $this->getLanguage()->truncateForVisual( $text, self::MAX_JIRA_ERROR_LENGTH );
 	}
 
 	/**
@@ -422,10 +442,6 @@ class MajorChangeAction extends FormAction {
 	 */
 	protected function getJiraApiRequestCreateIssue(
 		?string $parentIssueId = null, ?string $langCode = null ): ?MWHttpRequest {
-		// Building the fields makes its own Jira call (the reporter lookup), so skip it
-		if ( !$this->isJiraConfigured() ) {
-			return null;
-		}
 		return $this->getJiraApiRequest( 'issue', $this->getJiraCreateIssueFields( $parentIssueId, $langCode ) );
 	}
 
