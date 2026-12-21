@@ -26,7 +26,9 @@ use MWHttpRequest;
 use PermissionsError;
 use UtfNormal\Validator;
 use Wikimedia\Message\MessageValue;
+use Wikimedia\Rdbms\DBError;
 use Wikimedia\Rdbms\IConnectionProvider;
+use Wikimedia\Rdbms\IDatabase;
 
 /**
  * Class MajorChangeAction
@@ -140,7 +142,7 @@ class MajorChangeAction extends FormAction {
 		} elseif ( $this->isNamespaceExemptFromLangLinks() ) {
 			// For exempt namespaces, always create issues for all allowed languages
 			// regardless of whether the page has language links
-			foreach ( $allowedLanguages as $langCode ) {
+			foreach ( array_unique( $allowedLanguages ) as $langCode ) {
 				$results[$langCode] = $this->createJiraIssue( null, $langCode );
 			}
 		} else {
@@ -429,21 +431,37 @@ class MajorChangeAction extends FormAction {
 	 * @throws MWException
 	 */
 	public function onSuccess() {
-		$this->saveTags();
-		// @todo notify user according to actual status returned by $this->saveTags()
-		$this->getOutput()->setPageTitleMsg( $this->msg( 'actioncomplete' ) );
-		$this->getOutput()->addHTML( Html::successBox( $this->msg( 'tags-edit-success' )->escaped() ) );
+		try {
+			$saved = $this->saveTags();
+		} catch ( DBError $e ) {
+			// Nothing was saved, so no Jira issue is created and the form can be sent again
+			MWExceptionHandler::logException( $e );
+			$this->getOutput()->addHTML( Html::errorBox(
+				$this->msg( 'markmajorchanges-tag-not-saved' )->escaped()
+			) );
+			$this->getOutput()->addReturnTo( $this->getTitle() );
+			return;
+		}
+		if ( $saved ) {
+			$this->getOutput()->setPageTitleMsg( $this->msg( 'actioncomplete' ) );
+			$this->getOutput()->addHTML( Html::successBox( $this->msg( 'tags-edit-success' )->escaped() ) );
+		} else {
+			// The Jira issues below are still created: they carry the new reason
+			$this->getOutput()->addHTML( Html::warningBox(
+				$this->msg( 'markmajorchanges-already-marked' )->escaped()
+			) );
+		}
 
 		$parentIssueId = $this->getRequest()->getText( 'wpjira_issue_id' );
 		$results = $this->createJiraIssues( $parentIssueId );
 		if ( $results === null ) {
-			// The change tag was saved, but no Jira issue was even attempted
+			// The revision is tagged, but no Jira issue was even attempted
 			$this->getOutput()->addHTML( Html::warningBox(
 				$this->msg( 'markmajorchanges-jira-not-configured' )->escaped()
 			) );
 		}
 
-		// Show a box for every issue. The change tag was saved, but a Jira issue may
+		// Show a box for every issue. The revision is tagged, but a Jira issue may
 		// not have been created — surface that in a box rather than plain text so the
 		// editor is not misled by the success page.
 		foreach ( $results ?? [] as $langCode => $result ) {
@@ -793,7 +811,10 @@ class MajorChangeAction extends FormAction {
 	}
 
 	/**
-	 * @return bool
+	 * Tag the latest revision and log it with the reason, both or neither
+	 *
+	 * @return bool False when the revision already had the tag, so nothing was saved
+	 * @throws DBError
 	 * @throws MWException
 	 */
 	protected function saveTags(): bool {
@@ -804,13 +825,17 @@ class MajorChangeAction extends FormAction {
 		$tags[] = MarkMajorChanges::getMainTagName();
 
 		// Should we use DeferredUpdates::addCallableUpdate?
-		$status = ChangeTags::addTags( $tags, null, $revId );
-		if ( $status === true ) {
-			$this->logTagAdded( $tags, $revId, $user, $reason );
-			return true;
-		}
-
-		return false;
+		return $this->connectionProvider->getPrimaryDatabase()->doAtomicSection(
+			__METHOD__,
+			function () use ( $tags, $revId, $user, $reason ) {
+				if ( !ChangeTags::addTags( $tags, null, $revId ) ) {
+					return false;
+				}
+				$this->logTagAdded( $tags, $revId, $user, $reason );
+				return true;
+			},
+			IDatabase::ATOMIC_CANCELABLE
+		);
 	}
 
 	/** @inheritDoc */

@@ -148,7 +148,7 @@ class MajorChangeActionJiraResultsTest extends MediaWikiIntegrationTestCase {
 		$this->assertStringContainsString( 'cdx-message--warning', $html );
 		$this->assertStringNotContainsString( 'cdx-message--error', $html );
 		// The language code the issue was for is still named
-		$this->assertStringContainsString( "'ar'", $html );
+		$this->assertStringContainsString( "'<bdi>ar</bdi>'", $html );
 	}
 
 	public static function provideFailedStatuses(): array {
@@ -261,6 +261,22 @@ class MajorChangeActionJiraResultsTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( 1, substr_count( $html, 'cdx-message--error' ) );
 	}
 
+	/**
+	 * A language that is listed twice gets one issue (kolzchut/kz-mediawiki-main#439).
+	 * The mocked factory fails the test on a second request for it.
+	 */
+	public function testRepeatedLanguageCreatesOneIssue() {
+		$this->overrideConfigValue( 'MarkMajorChangesLanguages', [ 'ar', 'ru', 'ar', 'ru' ] );
+
+		$html = $this->renderSuccessPageForAnswers( 'en', [
+			$this->newJiraResponse( Status::newGood(), '{"key":"KZ-42"}' ),
+			$this->newJiraResponse( Status::newGood(), '{"key":"KZ-43"}' ),
+		] );
+
+		$this->assertStringContainsString( "Jira issue KZ-42 was created for language code 'ar'.", $html );
+		$this->assertStringContainsString( "Jira issue KZ-43 was created for language code 'ru'.", $html );
+	}
+
 	public static function provideUniformResults(): array {
 		return [
 			'all created' => [ Status::newGood(), 2 ],
@@ -334,7 +350,7 @@ class MajorChangeActionJiraResultsTest extends MediaWikiIntegrationTestCase {
 		$html = $this->renderSuccessPage( $uselang, $status, $body );
 
 		$this->assertStringContainsString( "cdx-message--$box", $html );
-		$this->assertStringContainsString( ': ' . htmlspecialchars( $expected, ENT_QUOTES ), $html );
+		$this->assertStringContainsString( ': <bdi>' . htmlspecialchars( $expected, ENT_QUOTES ) . '</bdi>', $html );
 		$this->assertStringNotContainsString( '0 Error', $html );
 	}
 
@@ -351,7 +367,7 @@ class MajorChangeActionJiraResultsTest extends MediaWikiIntegrationTestCase {
 
 		$ellipsis = wfMessage( 'ellipsis' )->inLanguage( $uselang )->text();
 		$shown = mb_substr( str_repeat( '<א>', 500 ), 0, 500 - mb_strlen( $ellipsis ) ) . $ellipsis;
-		$this->assertStringContainsString( ': ' . htmlspecialchars( $shown, ENT_QUOTES ), $html );
+		$this->assertStringContainsString( ': <bdi>' . htmlspecialchars( $shown, ENT_QUOTES ) . '</bdi>', $html );
 		$this->assertStringNotContainsString( 'END', $html );
 	}
 
@@ -360,7 +376,7 @@ class MajorChangeActionJiraResultsTest extends MediaWikiIntegrationTestCase {
 
 		$html = $this->renderSuccessPage( 'en', Status::newFatal( 'http-bad-status', 502, 'Bad Gateway' ), $body );
 
-		$this->assertStringContainsString( ": $body", $html );
+		$this->assertStringContainsString( ": <bdi>$body</bdi>", $html );
 	}
 
 	/**
@@ -372,7 +388,7 @@ class MajorChangeActionJiraResultsTest extends MediaWikiIntegrationTestCase {
 			'en', Status::newFatal( 'http-bad-status', 502, 'Bad Gateway' ), "Gateway \xF9\xE2\xE9\xE0\xE4 page"
 		);
 
-		$this->assertStringContainsString( ': Gateway ', $html );
+		$this->assertStringContainsString( ': <bdi>Gateway ', $html );
 		$this->assertStringContainsString( ' page', $html );
 	}
 }
