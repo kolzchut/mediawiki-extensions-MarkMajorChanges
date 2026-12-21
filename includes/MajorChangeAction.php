@@ -170,9 +170,18 @@ class MajorChangeAction extends FormAction {
 				'message' => $request->getContent()
 			];
 		}
+		// A success status can still carry a body that is not Jira's answer, such
+		// as a proxy's error page or an empty redirect, so the key is checked
+		$response = json_decode( $request->getContent() );
+		if ( !is_object( $response ) || !isset( $response->key ) || !is_string( $response->key ) ) {
+			return [
+				'status' => 'error',
+				'message' => $this->msg( 'markmajorchanges-jira-unreadable-response' )->text()
+			];
+		}
 		return [
 			'status' => 'success',
-			'key' => json_decode( $request->getContent() )->key
+			'key' => $response->key
 		];
 	}
 
@@ -422,30 +431,40 @@ class MajorChangeAction extends FormAction {
 	}
 
 	/**
-	 * @param int|MWHttpRequest $issueKeyOrRequest
+	 * Whether Jira answered the issue request with an issue. A success status alone
+	 * is not enough: a proxy's error page or a login redirect also has one, and
+	 * cannot confirm that the issue exists.
+	 *
+	 * @param MWHttpRequest $request An executed issue request
 	 *
 	 * @return bool
 	 */
-	private function jiraIssueExists( $issueKeyOrRequest ): bool {
-		if ( is_int( $issueKeyOrRequest ) ) {
-			$issueKeyOrRequest = $this->performJiraIssueRequest( $issueKeyOrRequest );
-		}
-
-		return ( $issueKeyOrRequest->getStatus() < 400 );
+	private function jiraIssueExists( MWHttpRequest $request ): bool {
+		return $request->getStatus() < 400 && $this->getJiraIssueFields( $request ) !== null;
 	}
 
 	/**
-	 * @param int|MWHttpRequest $issueKeyOrRequest
+	 * @param MWHttpRequest $request An executed issue request
 	 *
-	 * @return bool
+	 * @return bool False also when the answer is not a readable issue. An issue
+	 *  whose fields carry no resolution counts as open, as it did before.
 	 */
-	private function jiraIssueOpen( $issueKeyOrRequest ): bool {
-		if ( is_int( $issueKeyOrRequest ) ) {
-			$issueKeyOrRequest = $this->performJiraIssueRequest( $issueKeyOrRequest );
-		}
+	private function jiraIssueOpen( MWHttpRequest $request ): bool {
+		$fields = $this->getJiraIssueFields( $request );
+		return $fields !== null && ( $fields->resolution ?? null ) === null;
+	}
 
-		$content = $issueKeyOrRequest->getContent();
-		return ( json_decode( $content )->fields->resolution === null );
+	/**
+	 * @param MWHttpRequest $request An executed issue request
+	 *
+	 * @return \stdClass|null The issue's fields, or null when the body is not a Jira issue
+	 */
+	private function getJiraIssueFields( MWHttpRequest $request ): ?\stdClass {
+		$issue = json_decode( $request->getContent() );
+		if ( !is_object( $issue ) || !isset( $issue->fields ) || !is_object( $issue->fields ) ) {
+			return null;
+		}
+		return $issue->fields;
 	}
 
 	/**
