@@ -29,7 +29,7 @@
 	"markmajorchanges-jira-unreadable-response": "Jira's response could not be read.",
 	"markmajorchanges-jira-result-unknown": "It is unclear whether a Jira issue was created for language code '$2'. Check Jira before trying again, so that you do not create a duplicate. Cause: $1",
 	"markmajorchanges-jira-created": "Jira issue $1 was created for language code '$2'.",
-	"markmajorchanges-jira-partly-created": "Do not send this form again: it would create a duplicate for each language whose issue was already created.",
+	"markmajorchanges-jira-partly-created": "Do not send this form again: it would create a duplicate for each language whose issue was already created. If an issue is missing, create it directly in Jira.",
 	"markmajorchanges-generic-error": "There's an error of some kind. Maybe.",
 	"majorchangeslog": "Major Changes log",
 	"majorchanges-log": "view Major Changes log",

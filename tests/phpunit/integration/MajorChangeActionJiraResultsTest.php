@@ -216,27 +216,29 @@ class MajorChangeActionJiraResultsTest extends MediaWikiIntegrationTestCase {
 				"Jira issue KZ-42 was created for language code 'ar'.",
 				"whether a Jira issue was created for language code 'ru'.",
 				"Error creating Jira issue for language code 'en': refused",
-				'Do not send this form again',
+				'Do not send this form again: it would create a duplicate for each language whose issue was ' .
+					'already created. If an issue is missing, create it directly in Jira.',
 			],
 			'Hebrew' => [
 				'he',
 				"פניה KZ-42 נוצרה בג'ירה עבור קוד שפה 'ar'.",
 				"לא ברור אם נוצרה פניה בג'ירה עבור קוד שפה 'ru'.",
 				"לא ניתן היה ליצור פניה חדשה בג'ירה עבור קוד שפה 'en': refused",
-				'אל תשלחו את הטופס שוב',
+				'אל תשלחו את הטופס שוב: שליחה נוספת תיצור פניה כפולה עבור כל שפה שכבר נוצרה לה פניה. ' .
+					"אם חסרה פניה, צרו אותה ישירות בג'ירה.",
 			],
 		];
 	}
 
 	/**
 	 * One submit can create several issues, and sending the form again creates all of
-	 * them again. So the page names each issue that was created, and asks the editor
-	 * not to send the form again (kolzchut/kz-mediawiki-main#432).
+	 * them again. So the page names each issue that was created, and tells the editor
+	 * not to send the form again but to create a missing one in Jira (kolzchut/kz-mediawiki-main#432).
 	 *
 	 * @dataProvider provideMixedResultTexts
 	 */
 	public function testMixedResultsAreReportedPerLanguage(
-		string $uselang, string $created, string $unknown, string $failed, string $doNotResend
+		string $uselang, string $created, string $unknown, string $failed, string $whatToDo
 	) {
 		$this->overrideConfigValue( 'MarkMajorChangesLanguages', [ 'ar', 'ru', 'en' ] );
 
@@ -251,7 +253,7 @@ class MajorChangeActionJiraResultsTest extends MediaWikiIntegrationTestCase {
 		$this->assertStringContainsString( $unknown, $text );
 		$this->assertStringContainsString( ': lost', $text );
 		$this->assertStringContainsString( $failed, $text );
-		$this->assertSame( 1, substr_count( $text, $doNotResend ) );
+		$this->assertSame( 1, substr_count( $text, $whatToDo ) );
 		// The saved change tag has a success box too
 		$this->assertSame( 2, substr_count( $html, 'cdx-message--success' ) );
 		// The unknown result, and the request not to send the form again
