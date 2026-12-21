@@ -52,11 +52,38 @@ class MajorChangeActionJiraResultsTest extends MediaWikiIntegrationTestCase {
 	 * @return string
 	 */
 	private function renderSuccessPage( string $uselang, Status $jiraStatus, string $jiraBody ): string {
-		$jiraResponse = $this->createMock( MWHttpRequest::class );
-		$jiraResponse->method( 'execute' )->willReturn( $jiraStatus );
-		$jiraResponse->method( 'getContent' )->willReturn( $jiraBody );
+		return $this->renderSuccessPageForAnswers( $uselang, [ $this->newJiraResponse( $jiraStatus, $jiraBody ) ] );
+	}
+
+	/**
+	 * @param Status $status What executing the request returns
+	 * @param string $body
+	 * @return MWHttpRequest
+	 */
+	private function newJiraResponse( Status $status, string $body ): MWHttpRequest {
+		// Core reports 0 when no HTTP status came back
+		$httpStatus = $status->isOK() ? 201 : 0;
+		foreach ( $status->getMessages() as $message ) {
+			if ( $message->getKey() === 'http-bad-status' ) {
+				$httpStatus = (int)$message->getParams()[0]->getValue();
+			}
+		}
+		$response = $this->createMock( MWHttpRequest::class );
+		$response->method( 'execute' )->willReturn( $status );
+		$response->method( 'getStatus' )->willReturn( $httpStatus );
+		$response->method( 'getContent' )->willReturn( $body );
+		return $response;
+	}
+
+	/**
+	 * @param string $uselang Interface language of the editor
+	 * @param MWHttpRequest[] $answers One for each of $wgMarkMajorChangesLanguages, in order
+	 * @return string
+	 */
+	private function renderSuccessPageForAnswers( string $uselang, array $answers ): string {
 		$factory = $this->createMock( HttpRequestFactory::class );
-		$factory->method( 'create' )->willReturn( $jiraResponse );
+		$factory->expects( $this->exactly( count( $answers ) ) )->method( 'create' )
+			->willReturnOnConsecutiveCalls( ...$answers );
 
 		$title = $this->getExistingTestPage( 'MarkMajorChanges Jira results page' )->getTitle();
 		$context = new RequestContext();
@@ -124,22 +151,84 @@ class MajorChangeActionJiraResultsTest extends MediaWikiIntegrationTestCase {
 		$this->assertStringContainsString( "'ar'", $html );
 	}
 
+	public static function provideFailedStatuses(): array {
+		$cases = [];
+		foreach ( self::provideLanguages() as $name => [ $uselang, $failureClaim ] ) {
+			$cases["$name, refused"] = [ $uselang, $failureClaim, 400, true ];
+			$cases["$name, no definite answer"] = [ $uselang, $failureClaim, 502, false ];
+		}
+		return $cases;
+	}
+
 	/**
-	 * A failed request reports Jira's own body, which is untrusted upstream text.
+	 * A failed request reports the body that came back, which is untrusted upstream
+	 * text. Only a refusal says that no issue was created
+	 * (kolzchut/kz-mediawiki-main#422).
 	 *
-	 * @dataProvider provideLanguages
+	 * @dataProvider provideFailedStatuses
 	 */
-	public function testJirasErrorBodyIsShownLiterally( string $uselang, string $failureClaim ) {
+	public function testJirasErrorBodyIsShownLiterally(
+		string $uselang, string $failureClaim, int $httpStatus, bool $claimsFailure
+	) {
 		$html = $this->renderSuccessPage(
-			$uselang, Status::newFatal( 'http-bad-status', 502, 'Bad Gateway' ), self::MARKUP_BODY
+			$uselang, Status::newFatal( 'http-bad-status', $httpStatus, 'Reason' ), self::MARKUP_BODY
 		);
 
-		$this->assertStringContainsString( 'cdx-message--error', $html );
-		$this->assertStringContainsString( $failureClaim, $html );
+		$this->assertSame( $claimsFailure, str_contains( $html, 'cdx-message--error' ) );
+		$this->assertSame( !$claimsFailure, str_contains( $html, 'cdx-message--warning' ) );
+		$this->assertSame( $claimsFailure, str_contains( $html, $failureClaim ) );
 		$this->assertStringContainsString( htmlspecialchars( self::MARKUP_BODY, ENT_QUOTES ), $html );
 		$this->assertStringNotContainsString( '<b>', $html );
 		$this->assertStringNotContainsString( 'evil.example.test"', $html );
 		$this->assertStringNotContainsString( 'title="Main Page', $html );
+	}
+
+	public static function provideRetryAdvice(): array {
+		return [
+			'English' => [ 'en', 'Check Jira before trying again' ],
+			'Hebrew' => [ 'he', "אנא בדקו בג'ירה לפני שתנסו שוב" ],
+		];
+	}
+
+	/**
+	 * Trying again after a lost answer can create a second issue, so the page asks the
+	 * editor to look in Jira first, whether or not the answer had a body
+	 * (kolzchut/kz-mediawiki-main#422).
+	 *
+	 * @dataProvider provideRetryAdvice
+	 */
+	public function testUnknownResultAsksToCheckJiraFirst( string $uselang, string $advice ) {
+		$answers = [
+			'timeout' => [ Status::newFatal( 'http-timed-out', 'https://jira.example.test' ), '' ],
+			'502' => [ Status::newFatal( 'http-bad-status', 502, 'Bad Gateway' ), 'Bad Gateway' ],
+			'unreadable success' => [ Status::newGood(), 'not JSON' ],
+		];
+		foreach ( $answers as $name => [ $status, $body ] ) {
+			$html = html_entity_decode( $this->renderSuccessPage( $uselang, $status, $body ), ENT_QUOTES );
+			$this->assertSame( 1, substr_count( $html, $advice ), $name );
+		}
+	}
+
+	/**
+	 * One submit can create several issues. Each box names its own language, and the
+	 * issue that was created gets no box.
+	 */
+	public function testMixedResultsAreReportedPerLanguage() {
+		$this->overrideConfigValue( 'MarkMajorChangesLanguages', [ 'ar', 'ru', 'en' ] );
+
+		$html = $this->renderSuccessPageForAnswers( 'en', [
+			$this->newJiraResponse( Status::newGood(), '{"key":"KZ-42"}' ),
+			$this->newJiraResponse( Status::newFatal( 'http-bad-status', 504, 'Gateway Timeout' ), 'lost' ),
+			$this->newJiraResponse( Status::newFatal( 'http-bad-status', 400, 'Bad Request' ), 'refused' ),
+		] );
+
+		$text = html_entity_decode( strip_tags( $html ), ENT_QUOTES );
+		$this->assertStringContainsString( "whether a Jira issue was created for language code 'ru'.", $text );
+		$this->assertStringContainsString( 'Cause: lost', $text );
+		$this->assertStringContainsString( "Error creating Jira issue for language code 'en': refused", $text );
+		$this->assertStringNotContainsString( "'ar'", $text );
+		$this->assertSame( 1, substr_count( $html, 'cdx-message--warning' ) );
+		$this->assertSame( 1, substr_count( $html, 'cdx-message--error' ) );
 	}
 
 	public static function provideFailuresWithoutABody(): array {
@@ -147,18 +236,18 @@ class MajorChangeActionJiraResultsTest extends MediaWikiIntegrationTestCase {
 		$noAnswer = [ 'http-bad-status', '0', 'Error' ];
 		$failures = [
 			'timeout' => [
-				[ [ 'http-timed-out', 'https://jira.example.test/rest/api/2/issue' ], $noAnswer ], '',
+				'warning', [ [ 'http-timed-out', 'https://jira.example.test/rest/api/2/issue' ], $noAnswer ], '',
 				[ 'en' => 'HTTP request timed out.', 'he' => 'זמן ההמתנה של בקשת ה־HTTP פג.' ],
 			],
 			'refused connection' => [
-				[ [ 'http-curl-error', 'Could not connect to server' ], $noAnswer ], '',
+				'error', [ [ 'http-curl-error', 'Could not connect to server' ], $noAnswer ], '',
 				[
 					'en' => 'Error fetching URL: Could not connect to server',
 					'he' => "שגיאה בשליפת כתובת ה־URL\u{200F}: Could not connect to server",
 				],
 			],
 			'error status with a blank body' => [
-				[ [ 'http-bad-status', '503', '{{SITENAME}} <b>down</b>' ] ], " \r\n",
+				'warning', [ [ 'http-bad-status', '503', '{{SITENAME}} <b>down</b>' ] ], " \r\n",
 				[
 					'en' => 'There was a problem during the HTTP request: 503 {{SITENAME}} <b>down</b>',
 					'he' => "הייתה בעיה בשליחת בקשת ה־HTTP\u{200F}: 503 {{SITENAME}} <b>down</b>",
@@ -166,9 +255,9 @@ class MajorChangeActionJiraResultsTest extends MediaWikiIntegrationTestCase {
 			],
 		];
 		$cases = [];
-		foreach ( $failures as $name => [ $errors, $body, $expected ] ) {
+		foreach ( $failures as $name => [ $box, $errors, $body, $expected ] ) {
 			foreach ( $expected as $uselang => $text ) {
-				$cases["$name, $uselang"] = [ $uselang, $errors, $body, $text ];
+				$cases["$name, $uselang"] = [ $uselang, $box, $errors, $body, $text ];
 			}
 		}
 		return $cases;
@@ -181,7 +270,7 @@ class MajorChangeActionJiraResultsTest extends MediaWikiIntegrationTestCase {
 	 * @dataProvider provideFailuresWithoutABody
 	 */
 	public function testFailureWithoutABodyShowsTheRequestError(
-		string $uselang, array $errors, string $body, string $expected
+		string $uselang, string $box, array $errors, string $body, string $expected
 	) {
 		$status = Status::newGood();
 		foreach ( $errors as $error ) {
@@ -190,7 +279,7 @@ class MajorChangeActionJiraResultsTest extends MediaWikiIntegrationTestCase {
 
 		$html = $this->renderSuccessPage( $uselang, $status, $body );
 
-		$this->assertStringContainsString( 'cdx-message--error', $html );
+		$this->assertStringContainsString( "cdx-message--$box", $html );
 		$this->assertStringContainsString( ': ' . htmlspecialchars( $expected, ENT_QUOTES ), $html );
 		$this->assertStringNotContainsString( '0 Error', $html );
 	}
