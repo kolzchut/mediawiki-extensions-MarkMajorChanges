@@ -192,13 +192,16 @@ class MajorChangeActionJiraResponseTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
+	 * Jira may have created the issue and only its answer was lost, so the
+	 * outcome is unknown rather than an error (kolzchut/kz-mediawiki-main#410)
+	 *
 	 * @dataProvider provideCreateBodiesWithoutAKey
 	 */
-	public function testCreatedIssueWithUnreadableSuccessBodyIsAnError( string $body ) {
+	public function testCreatedIssueWithUnreadableSuccessBodyIsUnknown( string $body ) {
 		$action = TestingAccessWrapper::newFromObject( $this->newAction() );
 
 		$this->assertSame(
-			[ 'status' => 'error', 'message' => 'markmajorchanges-jira-unreadable-response' ],
+			[ 'status' => 'unknown', 'message' => 'markmajorchanges-jira-unreadable-response' ],
 			$action->handleJiraResponse( Status::newGood(), $this->newJiraResponse( 201, $body ) )
 		);
 	}

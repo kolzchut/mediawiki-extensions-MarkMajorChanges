@@ -103,6 +103,10 @@ class MajorChangeActionJiraConfigTest extends MediaWikiUnitTestCase {
 		$title = $this->createMock( Title::class );
 		$title->method( 'getNamespace' )->willReturn( NS_MAIN );
 		$title->method( 'getFullText' )->willReturn( 'Some page' );
+		$title->method( 'getArticleID' )->willReturn( 42 );
+		$language = $this->createMock( Language::class );
+		$language->method( 'getHtmlCode' )->willReturn( 'he' );
+		$context->method( 'getLanguage' )->willReturn( $language );
 		$wikiPage = $this->createMock( WikiPage::class );
 		$wikiPage->method( 'getTitle' )->willReturn( $title );
 		$article = $this->createMock( Article::class );
@@ -246,6 +250,38 @@ class MajorChangeActionJiraConfigTest extends MediaWikiUnitTestCase {
 			[ 'status' => 'error', 'message' => 'markmajorchanges-jira-not-configured' ],
 			$action->createJiraIssue( 'KZ-1', 'he' )
 		);
+	}
+
+	public static function provideNoShortlinkFormat(): array {
+		return [
+			'key missing' => [ array_diff_key( self::CONFIGURED, [ 'shortlinkFormat' => true ] ) ],
+			'null, as extension.json defaults it' => [ self::CONFIGURED ],
+			'empty string' => [ [ 'shortlinkFormat' => '' ] + self::CONFIGURED ],
+		];
+	}
+
+	/**
+	 * shortlinkFormat is optional: without it the issue gets no short URL, and
+	 * a missing key raises no warning (kolzchut/kz-mediawiki-main#410)
+	 *
+	 * @dataProvider provideNoShortlinkFormat
+	 */
+	public function testNoShortlinkFormatGivesNoShortUrl( array $jiraConf ) {
+		$action = TestingAccessWrapper::newFromObject(
+			$this->newAction( $jiraConf, $this->newFactoryNeverCalled() )
+		);
+
+		// A PHP warning fails the test, so this also proves no warning is raised
+		$this->assertNull( $action->getShortUrl() );
+	}
+
+	public function testShortlinkFormatGivesTheShortUrl() {
+		$action = TestingAccessWrapper::newFromObject( $this->newAction(
+			[ 'shortlinkFormat' => 'https://wiki.example.test/page/$lang/$articleId' ] + self::CONFIGURED,
+			$this->newFactoryNeverCalled()
+		) );
+
+		$this->assertSame( 'https://wiki.example.test/page/he/42', $action->getShortUrl() );
 	}
 
 	public function testSuccessPageSaysNoIssueWasCreatedWhenJiraIsUnconfigured() {
