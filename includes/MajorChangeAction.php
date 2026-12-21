@@ -45,15 +45,15 @@ class MajorChangeAction extends FormAction {
 		'CONTENT_AREA' => 'customfield_11691'
 	];
 
+	/** Longest error text shown to the editor, in characters, ellipsis included */
+	private const MAX_JIRA_ERROR_LENGTH = 500;
+
 	// Constants for issue types
 	/** Issue type ID for standalone major change issues (used when no parent ID is provided) */
 	private const ISSUE_TYPE_MAJOR_CHANGE = '10009';
 
 	/** Issue type ID for subtasks (used when a parent ID is provided) */
 	private const ISSUE_TYPE_SUBTASK = '10001';
-
-	/** Longest error text shown to the editor, in characters, ellipsis included */
-	private const MAX_JIRA_ERROR_LENGTH = 500;
 
 	/** @var string|array|null */
 	private $reason;
