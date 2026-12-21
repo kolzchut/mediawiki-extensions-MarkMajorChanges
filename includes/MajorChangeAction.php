@@ -430,8 +430,14 @@ class MajorChangeAction extends FormAction {
 	 * @throws MWException
 	 */
 	public function onSuccess() {
+		// The ticket is null if something else in this request wrote to the database first.
+		// Core then refuses the early commit and logs that, and it all waits for the end.
+		$ticket = $this->connectionProvider->getEmptyTransactionTicket( __METHOD__ );
 		try {
 			$saved = $this->saveTags();
+			// A Jira issue cannot be taken back, so commit before the first one. This also
+			// keeps the tag from being locked while Jira answers.
+			$this->connectionProvider->commitAndWaitForReplication( __METHOD__, $ticket );
 		} catch ( DBError $e ) {
 			// Drop the whole transaction, not only what saveTags() did: after a deadlock
 			// or a lost connection the database has done that already. Nothing is saved
@@ -827,16 +833,11 @@ class MajorChangeAction extends FormAction {
 		$tags[] = MarkMajorChanges::getMainTagName();
 
 		// Should we use DeferredUpdates::addCallableUpdate?
-		return $this->connectionProvider->getPrimaryDatabase()->doAtomicSection(
-			__METHOD__,
-			function () use ( $tags, $revId, $user, $reason ) {
-				if ( !ChangeTags::addTags( $tags, null, $revId ) ) {
-					return false;
-				}
-				$this->logTagAdded( $tags, $revId, $user, $reason );
-				return true;
-			}
-		);
+		if ( !ChangeTags::addTags( $tags, null, $revId ) ) {
+			return false;
+		}
+		$this->logTagAdded( $tags, $revId, $user, $reason );
+		return true;
 	}
 
 	/** @inheritDoc */
