@@ -4,7 +4,7 @@ Playwright end-to-end tests for the MarkMajorChanges extension. They lock in the
 MW 1.43 modernization: the "mark major change" toolbar action is registered on
 the surviving `SkinTemplateNavigation::Universal` hook (the legacy hook silently
 stopped firing on 1.43, which had removed the button), and `Special:MajorChangesLog`
-still renders.
+still renders for staff and refuses anonymous visitors.
 
 The action link is gated on the `changetags` + `markmajorchange` rights, so the
 suite asserts it is **visible to a staff user** and **absent for anonymous
@@ -21,7 +21,7 @@ npx playwright install chromium
 
 ## Run
 
-The anonymous check runs with no credentials. The staff-only checks **skip**
+The anonymous checks run with no credentials. The staff-only checks **skip**
 (they never silently pass) unless credentials are supplied.
 
 ```sh

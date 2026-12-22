@@ -13,7 +13,8 @@ It also creates a tag for the change, which can be used to filter the log.
 
 ## Usage
 Adds an action to a page to mark as major change. This action is logged. the log can be viewed at
-`[[Special:MajorChangesLog]]`.
+`[[Special:MajorChangesLog]]` by users with the `majorchanges-log` right, which the extension grants
+to the `editor` and `staff` groups.
 
 Also adds an API query, majorchangeslogevents, used this way:
 
@@ -34,6 +35,11 @@ the logging action).
 This extension shows an action form (FormAction) that applies the appropriate tag (majorchange/arabic) and then logs it.
 
 ## Changelog
+### 0.8.1 [2026-12-21]
+- `Special:MajorChangesLog` is now for the `editor` and `staff` groups only, as
+  `Special:Log` is on Kol-Zchut. The `majorchanges-log` right used to be granted
+  to everyone (`*`), and the page never checked it, so anonymous visitors could
+  read who marked which change and why.
 ### 0.8.0 [2026-07-01]
 - Modernized for MediaWiki 1.43: instance-based hook handlers with service
   injection, `AutoloadNamespaces`, namespaced classes under

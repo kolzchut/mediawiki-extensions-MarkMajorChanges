@@ -33,6 +33,8 @@
 	"markmajorchanges-jira-created": "פניה $1 נוצרה בג'ירה עבור קוד שפה '$2'.",
 	"markmajorchanges-jira-partly-created": "אל תשלחו את הטופס שוב: שליחה נוספת תיצור פניה כפולה עבור כל שפה שכבר נוצרה לה פניה. אם חסרה פניה, צרו אותה ישירות בג'ירה.",
 	"markmajorchanges-generic-error": "אירעה שגיאה כלשהי. כנראה.",
+	"right-majorchanges-log": "צפייה ביומן השינויים המהותיים",
+	"action-majorchanges-log": "לצפות ביומן השינויים המהותיים",
 	"majorchangeslog": "יומן שינויים מהותיים",
 	"majorchanges-log": "צפיה ביומן שינויים מהותיים",
 	"majorchanges-log-filter": "סינון רשומות היומן",

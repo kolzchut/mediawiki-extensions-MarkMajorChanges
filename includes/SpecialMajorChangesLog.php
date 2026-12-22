@@ -44,6 +44,9 @@ class SpecialMajorChangesLog extends SpecialPage {
 	/** @inheritDoc */
 	public function execute( $parameter ) {
 		$this->setHeaders();
+		// The page is restricted to 'majorchanges-log'. Overriding execute()
+		// skips the check SpecialPage::execute() would make, so make it here.
+		$this->checkPermissions();
 		$this->outputHeader();
 		$this->getOutput()->addModules( 'mediawiki.special.majorchanges' );
 

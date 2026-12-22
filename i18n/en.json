@@ -33,6 +33,8 @@
 	"markmajorchanges-jira-created": "Jira issue $1 was created for language code '$2'.",
 	"markmajorchanges-jira-partly-created": "Do not send this form again: it would create a duplicate for each language whose issue was already created. If an issue is missing, create it directly in Jira.",
 	"markmajorchanges-generic-error": "There's an error of some kind. Maybe.",
+	"right-majorchanges-log": "view the Major Changes log",
+	"action-majorchanges-log": "view the Major Changes log",
 	"majorchangeslog": "Major Changes log",
 	"majorchanges-log": "view Major Changes log",
 	"majorchanges-log-filter": "Filter the log",
