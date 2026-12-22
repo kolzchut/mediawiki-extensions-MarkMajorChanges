@@ -7,6 +7,7 @@ use CargoSQLQuery;
 use ChangeTags;
 use ErrorPageError;
 use FormAction;
+use InvalidArgumentException;
 use ManualLogEntry;
 use MediaWiki\Config\Config;
 use MediaWiki\Context\IContextSource;
@@ -14,6 +15,7 @@ use MediaWiki\Html\Html;
 use MediaWiki\Http\HttpRequestFactory;
 use MediaWiki\Language\Language;
 use MediaWiki\Languages\LanguageNameUtils;
+use MediaWiki\Message\Message;
 use MediaWiki\Permissions\PermissionManager;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Revision\RevisionLookup;
@@ -68,10 +70,18 @@ class MajorChangeAction extends FormAction {
 	/** Issue type ID for subtasks (used when a parent ID is provided) */
 	private const ISSUE_TYPE_SUBTASK = '10001';
 
+	/**
+	 * Jira's issue key format: an uppercase project key, a hyphen, the issue number.
+	 * The D modifier stops `$` from also matching before a trailing newline.
+	 */
+	private const JIRA_ISSUE_KEY_PATTERN = '/^[A-Z][A-Z0-9_]*-[0-9]+$/D';
+
 	/** @var string|array|null */
 	private $reason;
 	/** @var array|null */
 	private ?array $langLinks;
+	/** @var string|null The parent Jira issue key, validated by onSubmit() */
+	private ?string $parentIssueKey = null;
 
 	private Config $config;
 	private Language $contentLanguage;
@@ -369,10 +379,18 @@ class MajorChangeAction extends FormAction {
 			return Status::newFatal( 'markmajorchanges-field-reason-required' );
 		}
 
-		// Check if the reported JIRA issue actually exists
-		$jiraIssueId = $data['jira_issue_id'];
-		$jiraIssueId = !empty( $jiraIssueId ) ? trim( $jiraIssueId ) : $jiraIssueId;
-		if ( $jiraIssueId ) {
+		// Check if the reported JIRA issue actually exists. Jira project keys are
+		// always uppercase, so a lowercase entry is normalised rather than refused.
+		$jiraIssueId = strtoupper( trim( (string)( $data['jira_issue_id'] ?? '' ) ) );
+		if ( $jiraIssueId !== '' ) {
+			// The key goes into the path of an authenticated Jira API request, so
+			// anything but a well-formed key is refused before any request is made.
+			if ( !self::isValidJiraIssueKey( $jiraIssueId ) ) {
+				return Status::newFatal(
+					'markmajorchanges-jira-parent-issue-doesnt-exist',
+					Message::plaintextParam( $jiraIssueId )
+				);
+			}
 			$issueRequest = $this->performJiraIssueRequest( $jiraIssueId );
 			if ( !$issueRequest ) {
 				// The parent issue cannot be checked, so it is refused rather than trusted
@@ -382,6 +400,7 @@ class MajorChangeAction extends FormAction {
 			} elseif ( !$this->jiraIssueOpen( $issueRequest ) ) {
 				return Status::newFatal( 'markmajorchanges-jira-parent-issue-is-closed', $jiraIssueId );
 			}
+			$this->parentIssueKey = $jiraIssueId;
 		}
 
 		return true;
@@ -459,8 +478,8 @@ class MajorChangeAction extends FormAction {
 			) );
 		}
 
-		$parentIssueId = $this->getRequest()->getText( 'wpjira_issue_id' );
-		$results = $this->createJiraIssues( $parentIssueId );
+		// Use the key onSubmit() validated, not the raw request value
+		$results = $this->createJiraIssues( $this->parentIssueKey );
 		if ( $results === null ) {
 			// The revision is tagged, but no Jira issue was even attempted
 			$this->getOutput()->addHTML( Html::warningBox(
@@ -529,12 +548,27 @@ class MajorChangeAction extends FormAction {
 	}
 
 	/**
+	 * Whether a string is a well-formed Jira issue key, such as "KZ-123"
+	 *
+	 * @param string $key
+	 * @return bool
+	 */
+	public static function isValidJiraIssueKey( string $key ): bool {
+		return preg_match( self::JIRA_ISSUE_KEY_PATTERN, $key ) === 1;
+	}
+
+	/**
 	 * @param string $issueKey
 	 *
 	 * @return MWHttpRequest|null Null when Jira is not configured
+	 * @throws InvalidArgumentException If $issueKey is not a well-formed Jira issue key
 	 */
 	private function performJiraIssueRequest( string $issueKey ): ?MWHttpRequest {
-		$request = $this->getJiraApiRequest( "issue/$issueKey" );
+		// A key holding '/', '?' or '..' would reach another endpoint of the Jira API
+		if ( !self::isValidJiraIssueKey( $issueKey ) ) {
+			throw new InvalidArgumentException( 'Not a valid Jira issue key' );
+		}
+		$request = $this->getJiraApiRequest( 'issue/' . rawurlencode( $issueKey ) );
 		if ( !$request ) {
 			return null;
 		}
@@ -644,13 +678,22 @@ class MajorChangeAction extends FormAction {
 	}
 
 	/**
+	 * Find the Jira account that matches the current user's email address.
+	 *
+	 * Only a confirmed address is used: an unconfirmed one proves nothing about
+	 * who owns it, and the account found becomes the Jira issue's reporter.
+	 *
 	 * @return string|null Jira user's account ID
 	 */
 	private function lookupCurrentUserJiraAccountId(): ?string {
-		$email = $this->getOutput()->getUser()->getEmail();
+		$user = $this->getUser();
+		if ( !$user->isEmailConfirmed() ) {
+			return null;
+		}
+		$email = $user->getEmail();
 		$accountId = null;
-		if ( !empty( $email ) ) {
-			$request = $this->getJiraApiRequest( 'user/search?query=' . $email );
+		if ( $email !== '' ) {
+			$request = $this->getJiraApiRequest( 'user/search?query=' . rawurlencode( $email ) );
 			if ( !$request ) {
 				return null;
 			}
