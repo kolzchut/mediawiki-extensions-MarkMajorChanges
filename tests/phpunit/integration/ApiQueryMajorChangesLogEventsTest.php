@@ -3,23 +3,28 @@
 namespace MediaWiki\Extension\MarkMajorChanges\Tests\Integration;
 
 use ManualLogEntry;
+use MediaWiki\Api\ApiMain;
 use MediaWiki\Api\ApiUsageException;
+use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\MarkMajorChanges\MarkMajorChanges;
 use MediaWiki\Permissions\Authority;
 use MediaWiki\Permissions\SimpleAuthority;
-use MediaWiki\Tests\Api\ApiTestCase;
+use MediaWiki\Request\FauxRequest;
+use MediaWikiIntegrationTestCase;
 
 /**
  * list=majorchangeslogevents gives the same data as Special:MajorChangesLog, so
  * it is for the same people, and the module checks that itself
  * (kolzchut/kz-mediawiki-main#396).
  *
+ * This is not an ApiTestCase: that class sets the content language to English,
+ * and Semantic MediaWiki, where it is loaded, then fails every later test.
+ *
  * @covers \MediaWiki\Extension\MarkMajorChanges\ApiQueryMajorChangesLogEvents
  * @group MarkMajorChanges
- * @group API
  * @group Database
  */
-class ApiQueryMajorChangesLogEventsTest extends ApiTestCase {
+class ApiQueryMajorChangesLogEventsTest extends MediaWikiIntegrationTestCase {
 
 	private const REASON = 'MarkMajorChanges API test reason';
 
@@ -39,14 +44,13 @@ class ApiQueryMajorChangesLogEventsTest extends ApiTestCase {
 		$entry->insert();
 	}
 
-	/**
-	 * @param Authority $performer
-	 * @return array What doApiRequest() returns, with the ApiMain at index 3
-	 */
-	private function queryLog( Authority $performer ): array {
-		return $this->doApiRequest(
-			[ 'action' => 'query', 'list' => 'majorchangeslogevents' ], null, true, $performer
-		);
+	private function queryLog( Authority $performer ): ApiMain {
+		$context = new RequestContext();
+		$context->setRequest( new FauxRequest( [ 'action' => 'query', 'list' => 'majorchangeslogevents' ] ) );
+		$context->setAuthority( $performer );
+		$main = new ApiMain( $context );
+		$main->execute();
+		return $main;
 	}
 
 	private function assertRefused( Authority $performer ): void {
@@ -60,7 +64,8 @@ class ApiQueryMajorChangesLogEventsTest extends ApiTestCase {
 	}
 
 	private function assertSeesTheLog( Authority $performer ): void {
-		$rows = $this->queryLog( $performer )[0]['query']['majorchangeslogevents'];
+		$rows = $this->queryLog( $performer )->getResult()
+			->getResultData( [ 'query', 'majorchangeslogevents' ], [ 'Strip' => 'all' ] );
 		$this->assertContains( self::REASON, array_column( $rows, 'comment' ) );
 	}
 
@@ -111,7 +116,7 @@ class ApiQueryMajorChangesLogEventsTest extends ApiTestCase {
 	}
 
 	public function testAnswerIsNotPubliclyCacheable() {
-		$main = $this->queryLog( $this->getTestUser( [ 'editor' ] )->getUser() )[3];
+		$main = $this->queryLog( $this->getTestUser( [ 'editor' ] )->getUser() );
 		$this->assertSame( 'private', $main->getCacheMode() );
 	}
 }
