@@ -21,6 +21,8 @@ Also adds an API query, majorchangeslogevents, used this way:
 ```api.php?action=query&format=json&prop=info&list=majorchangeslogevents```
 
 It uses the same parameters as ```logevents```, but sets the action as tag/update and adds a URL.
+It needs the `majorchanges-log` right too. A bot password carries that right in its basic grant, if the
+account itself has it.
 
 ## Configuration
 1. `$wgMarkMajorChangesLanguages` - the languages for which major changes will be created in Jira. A site value replaces the default (`ar` and `ru`).
@@ -35,6 +37,10 @@ the logging action).
 This extension shows an action form (FormAction) that applies the appropriate tag (majorchange/arabic) and then logs it.
 
 ## Changelog
+### 0.8.2 [2026-12-28]
+- The `majorchangeslogevents` API query now needs the `majorchanges-log` right, as
+  `Special:MajorChangesLog` does, and its answers are never publicly cacheable. It
+  used to have no check of its own.
 ### 0.8.1 [2026-12-21]
 - `Special:MajorChangesLog` is now for the `editor` and `staff` groups only, as
   `Special:Log` is on Kol-Zchut. The `majorchanges-log` right used to be granted
