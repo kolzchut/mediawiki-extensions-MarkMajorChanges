@@ -59,6 +59,9 @@ class ApiQueryMajorChangesLogEvents extends ApiQueryLogEvents {
 
 	/** @inheritDoc */
 	public function execute() {
+		// The log is for the same people as Special:MajorChangesLog
+		$this->checkUserRightsAny( 'majorchanges-log' );
+
 		// Always force 'tag/update' as the action. This also prevents someone from using this to
 		// bypass the regular log protections
 		$this->getRequest()->setVal( 'leaction', 'tag/update' );
@@ -86,6 +89,13 @@ class ApiQueryMajorChangesLogEvents extends ApiQueryLogEvents {
 				$result->addValue( [ 'query', $this->getModuleName() ], null, $row );
 			}
 		}
+	}
+
+	/** @inheritDoc */
+	public function getCacheMode( $params ) {
+		// The parent may answer 'public', but a shared cache must not hand this
+		// log to someone who may not read it.
+		return 'private';
 	}
 
 	/**
