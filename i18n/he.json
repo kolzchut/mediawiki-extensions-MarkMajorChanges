@@ -27,6 +27,7 @@
 	"markmajorchanges-not-translated-error": "ערך זה אינו מתורגם, ולכן לא ניתן לסמן שינוי מהותי.",
 	"markmajorchanges-jira-parent-issue-doesnt-exist": "קריאה $1 לא קיימת בג'ירה. אנא בדקו שהכנסתם את המספר הנכון.",
 	"markmajorchanges-jira-parent-issue-is-closed": "קריאה $1 סגורה. לא ניתן להוסיף אליה שינויים.",
+	"markmajorchanges-jira-parent-issue-unchecked": "לא ניתן היה לבדוק את קריאה $1 בג'ירה, ולכן לא ברור אם היא קיימת. דבר לא נשמר, ואפשר לשלוח את הטופס שוב. הסיבה: <bdi>$2</bdi>",
 	"markmajorchanges-jira-not-configured": "ג'ירה אינה מוגדרת באתר זה, ולכן לא נוצרה ולא נבדקה פניה בג'ירה.",
 	"markmajorchanges-jira-unreadable-response": "לא ניתן היה לקרוא את התשובה של ג'ירה.",
 	"markmajorchanges-jira-result-unknown": "לא ברור אם נוצרה פניה בג'ירה עבור קוד שפה '<bdi>$2</bdi>'. אנא בדקו בג'ירה לפני שתנסו שוב, כדי לא ליצור פניה כפולה. הסיבה: <bdi>$1</bdi>",

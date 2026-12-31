@@ -105,11 +105,12 @@ class MajorChangeActionJiraResponseTest extends MediaWikiUnitTestCase {
 	/**
 	 * @param int $status HTTP status the mocked Jira answers with
 	 * @param string $content Response body
+	 * @param Status|null $result What executing the request returns, a success by default
 	 * @return MWHttpRequest
 	 */
-	private function newJiraResponse( int $status, string $content ): MWHttpRequest {
+	private function newJiraResponse( int $status, string $content, ?Status $result = null ): MWHttpRequest {
 		$request = $this->createMock( MWHttpRequest::class );
-		$request->method( 'execute' )->willReturn( Status::newGood() );
+		$request->method( 'execute' )->willReturn( $result ?? Status::newGood() );
 		$request->method( 'getStatus' )->willReturn( $status );
 		$request->method( 'getContent' )->willReturn( $content );
 		return $request;
@@ -137,13 +138,11 @@ class MajorChangeActionJiraResponseTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * The path that remains once jiraIssueExists() and jiraIssueOpen() take only
-	 * the executed request, as onSubmit() passes it.
-	 *
 	 * @dataProvider provideParentIssueLookup
 	 */
 	public function testParentIssueLookup( int $status, string $body, ?string $expectedError ) {
-		$action = $this->newAction( $this->newJiraResponse( $status, $body ) );
+		$jiraStatus = $status < 400 ? Status::newGood() : Status::newFatal( 'http-bad-status', $status, 'Reason' );
+		$action = $this->newAction( $this->newJiraResponse( $status, $body, $jiraStatus ) );
 
 		$result = $action->onSubmit( [ 'jira_issue_id' => 'KZ-1' ] );
 
@@ -155,24 +154,75 @@ class MajorChangeActionJiraResponseTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * @dataProvider provideNotJiraJson
+	 * Jira gave no usable answer about the parent issue, so the form is stopped without
+	 * a claim that the issue does not exist (kolzchut/kz-mediawiki-main#422)
+	 *
+	 * @param string $cause
+	 * @param MWHttpRequest $response
 	 */
-	public function testParentIssueWithUnreadableSuccessBodyIsRefused( string $body ) {
-		$action = $this->newAction( $this->newJiraResponse( 200, $body ) );
+	private function assertParentIssueUnchecked( string $cause, MWHttpRequest $response ): void {
+		$action = $this->newAction( $response );
 
 		// A PHP warning fails the test, so this also proves no warning is raised
 		$result = $action->onSubmit( [ 'jira_issue_id' => 'KZ-1' ] );
 
 		$this->assertInstanceOf( Status::class, $result );
-		$this->assertStatusError( 'markmajorchanges-jira-parent-issue-doesnt-exist', $result );
+		$this->assertStatusError( 'markmajorchanges-jira-parent-issue-unchecked', $result );
+		$messages = $result->getMessages();
+		$this->assertCount( 1, $messages );
+		$this->assertSame( [ 'KZ-1', $cause ], array_map(
+			static fn ( $param ) => $param->getValue(), $messages[0]->getParams()
+		) );
+		$this->assertNull( TestingAccessWrapper::newFromObject( $action )->parentIssueKey );
 	}
 
-	public function testUnreadableRedirectIsNotTakenForAnOpenIssue() {
-		$action = TestingAccessWrapper::newFromObject( $this->newAction() );
-		$redirect = $this->newJiraResponse( 302, '' );
+	public static function provideUnreadableSuccesses(): array {
+		$cases = [ 'empty redirect' => [ 302, '' ] ];
+		foreach ( self::NOT_JIRA_JSON as $name => [ $body ] ) {
+			$cases[$name] = [ 200, $body ];
+		}
+		return $cases;
+	}
 
-		$this->assertFalse( $action->jiraIssueExists( $redirect ) );
-		$this->assertFalse( $action->jiraIssueOpen( $redirect ) );
+	/**
+	 * @dataProvider provideUnreadableSuccesses
+	 */
+	public function testParentIssueWithUnreadableSuccessBodyIsUnchecked( int $httpStatus, string $body ) {
+		$this->assertParentIssueUnchecked(
+			'markmajorchanges-jira-unreadable-response', $this->newJiraResponse( $httpStatus, $body )
+		);
+	}
+
+	public static function provideFailedParentLookups(): array {
+		// Unlike when creating an issue, it does not matter whether the request reached
+		// Jira. Only a 404 is about the issue itself; see provideParentIssueLookup().
+		$cases = array_map(
+			static fn ( $case ) => [ $case[0], $case[1] ], self::provideFailedCreations()
+		);
+		unset( $cases['HTTP 404'] );
+		return $cases;
+	}
+
+	/**
+	 * @dataProvider provideFailedParentLookups
+	 */
+	public function testParentIssueIsUncheckedAfterAFailedRequest( int $httpStatus, array $errors ) {
+		$status = Status::newGood();
+		foreach ( $errors as $error ) {
+			$status->fatal( ...$error );
+		}
+
+		$this->assertParentIssueUnchecked( 'the cause', $this->newJiraResponse( $httpStatus, 'the cause', $status ) );
+	}
+
+	/**
+	 * A connection that broke off can leave a body, which proves nothing
+	 */
+	public function testParentIssueIsUncheckedWhenTheRequestFailedWithAReadableBody() {
+		$body = '{"key":"KZ-1","fields":{"resolution":null}}';
+		$status = Status::newFatal( 'http-curl-error', 'Recv failure: Connection reset by peer' );
+
+		$this->assertParentIssueUnchecked( $body, $this->newJiraResponse( 0, $body, $status ) );
 	}
 
 	public function testCreatedIssueKeyIsRead() {

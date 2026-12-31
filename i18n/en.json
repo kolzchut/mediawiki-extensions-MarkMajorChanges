@@ -27,6 +27,7 @@
 	"markmajorchanges-not-translated-error": "This page isn't translated, so you can't mark major changes.",
 	"markmajorchanges-jira-parent-issue-doesnt-exist": "Jira issue $1 doesn't exist. Please make sure you have the correct key.",
 	"markmajorchanges-jira-parent-issue-is-closed": "Jira issue $1 is closed. You cannot add changes to it.",
+	"markmajorchanges-jira-parent-issue-unchecked": "Issue $1 could not be checked in Jira, so it is unclear whether it exists. Nothing was saved, and you can send the form again. Cause: <bdi>$2</bdi>",
 	"markmajorchanges-jira-not-configured": "Jira is not configured on this site, so no Jira issue was created or checked.",
 	"markmajorchanges-jira-unreadable-response": "Jira's response could not be read.",
 	"markmajorchanges-jira-result-unknown": "It is unclear whether a Jira issue was created for language code '<bdi>$2</bdi>'. Check Jira before trying again, so that you do not create a duplicate. Cause: <bdi>$1</bdi>",

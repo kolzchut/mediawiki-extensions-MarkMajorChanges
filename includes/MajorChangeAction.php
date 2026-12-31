@@ -391,14 +391,9 @@ class MajorChangeAction extends FormAction {
 					Message::plaintextParam( $jiraIssueId )
 				);
 			}
-			$issueRequest = $this->performJiraIssueRequest( $jiraIssueId );
-			if ( !$issueRequest ) {
-				// The parent issue cannot be checked, so it is refused rather than trusted
-				return Status::newFatal( 'markmajorchanges-jira-not-configured' );
-			} elseif ( !$this->jiraIssueExists( $issueRequest ) ) {
-				return Status::newFatal( 'markmajorchanges-jira-parent-issue-doesnt-exist', $jiraIssueId );
-			} elseif ( !$this->jiraIssueOpen( $issueRequest ) ) {
-				return Status::newFatal( 'markmajorchanges-jira-parent-issue-is-closed', $jiraIssueId );
+			$parentStatus = $this->checkParentIssue( $jiraIssueId );
+			if ( !$parentStatus->isGood() ) {
+				return $parentStatus;
 			}
 			$this->parentIssueKey = $jiraIssueId;
 		}
@@ -560,44 +555,71 @@ class MajorChangeAction extends FormAction {
 	/**
 	 * @param string $issueKey
 	 *
-	 * @return MWHttpRequest|null Null when Jira is not configured
+	 * @return MWHttpRequest|null A request that was not sent yet, or null when Jira is
+	 *  not configured
 	 * @throws InvalidArgumentException If $issueKey is not a well-formed Jira issue key
 	 */
-	private function performJiraIssueRequest( string $issueKey ): ?MWHttpRequest {
+	private function getJiraIssueRequest( string $issueKey ): ?MWHttpRequest {
 		// A key holding '/', '?' or '..' would reach another endpoint of the Jira API
 		if ( !self::isValidJiraIssueKey( $issueKey ) ) {
 			throw new InvalidArgumentException( 'Not a valid Jira issue key' );
 		}
-		$request = $this->getJiraApiRequest( 'issue/' . rawurlencode( $issueKey ) );
+		return $this->getJiraApiRequest( 'issue/' . rawurlencode( $issueKey ) );
+	}
+
+	/**
+	 * Ask Jira whether an issue can be the parent of a new one.
+	 *
+	 * Only a 404 says that the issue does not exist. Every other failure, such as a
+	 * timeout, a proxy's error or refused credentials, says nothing about the issue. It
+	 * still stops the form: nothing is saved yet, so the editor can send it again. If the
+	 * form went on, the change would be marked, and the Jira issue would most likely fail.
+	 *
+	 * @param string $issueKey
+	 *
+	 * @return Status Good when the issue exists and is open. An issue whose fields carry
+	 *  no resolution counts as open.
+	 * @throws InvalidArgumentException If $issueKey is not a well-formed Jira issue key
+	 */
+	private function checkParentIssue( string $issueKey ): Status {
+		$request = $this->getJiraIssueRequest( $issueKey );
 		if ( !$request ) {
-			return null;
+			// The parent issue cannot be checked, so it is refused rather than trusted
+			return Status::newFatal( 'markmajorchanges-jira-not-configured' );
 		}
-		$request->execute();
-		return $request;
-	}
-
-	/**
-	 * Whether Jira answered the issue request with an issue. A success status alone
-	 * is not enough: a proxy's error page or a login redirect also has one, and
-	 * cannot confirm that the issue exists.
-	 *
-	 * @param MWHttpRequest $request An executed issue request
-	 *
-	 * @return bool
-	 */
-	private function jiraIssueExists( MWHttpRequest $request ): bool {
-		return $request->getStatus() < 400 && $this->getJiraIssueFields( $request ) !== null;
-	}
-
-	/**
-	 * @param MWHttpRequest $request An executed issue request
-	 *
-	 * @return bool False also when the answer is not a readable issue. An issue
-	 *  whose fields carry no resolution counts as open, as it did before.
-	 */
-	private function jiraIssueOpen( MWHttpRequest $request ): bool {
+		$status = $request->execute();
+		if ( $request->getStatus() === 404 ) {
+			return Status::newFatal( 'markmajorchanges-jira-parent-issue-doesnt-exist', $issueKey );
+		}
+		if ( !$status->isGood() ) {
+			return $this->newParentIssueUncheckedStatus( $issueKey, $this->getJiraFailureText( $status, $request ) );
+		}
+		// A success status alone is not enough: a proxy's error page or a login
+		// redirect also has one, and cannot confirm that the issue exists
 		$fields = $this->getJiraIssueFields( $request );
-		return $fields !== null && ( $fields->resolution ?? null ) === null;
+		if ( $fields === null ) {
+			return $this->newParentIssueUncheckedStatus(
+				$issueKey, $this->msg( 'markmajorchanges-jira-unreadable-response' )->text()
+			);
+		}
+		if ( ( $fields->resolution ?? null ) !== null ) {
+			return Status::newFatal( 'markmajorchanges-jira-parent-issue-is-closed', $issueKey );
+		}
+		return Status::newGood();
+	}
+
+	/**
+	 * @param string $issueKey
+	 * @param string $cause Untrusted plain text
+	 * @return Status
+	 */
+	private function newParentIssueUncheckedStatus( string $issueKey, string $cause ): Status {
+		return Status::newFatal(
+			'markmajorchanges-jira-parent-issue-unchecked',
+			$issueKey,
+			// The cause can be Jira's raw body, so it is not parsed as wikitext
+			Message::plaintextParam( $cause )
+		);
 	}
 
 	/**
