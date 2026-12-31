@@ -37,6 +37,10 @@ the logging action).
 This extension shows an action form (FormAction) that applies the appropriate tag (majorchange/arabic) and then logs it.
 
 ## Changelog
+### 0.8.3 [2026-12-31]
+- The `majorchangeslogevents` API query no longer drops the results of the other
+  modules in the same request. When it finds nothing, it now answers with an empty
+  list, as `logevents` does, instead of leaving its key out.
 ### 0.8.2 [2026-12-28]
 - The `majorchangeslogevents` API query now needs the `majorchanges-log` right, as
   `Special:MajorChangesLog` does, and its answers are never publicly cacheable. It

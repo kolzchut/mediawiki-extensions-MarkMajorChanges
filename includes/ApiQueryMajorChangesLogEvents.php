@@ -12,6 +12,7 @@ use LogFormatterFactory;
 use MediaWiki\Api\ApiBase;
 use MediaWiki\Api\ApiQuery;
 use MediaWiki\Api\ApiQueryLogEvents;
+use MediaWiki\Api\ApiResult;
 use MediaWiki\CommentFormatter\RowCommentFormatter;
 use MediaWiki\CommentStore\CommentStore;
 use MediaWiki\Storage\NameTableStore;
@@ -71,22 +72,27 @@ class ApiQueryMajorChangesLogEvents extends ApiQueryLogEvents {
 
 		parent::execute();
 
-		// We want to give our consumers URLs right in the results, without further processing
-		// Since we can't override extractRowInfo() we have to iterate over it all
-		// Get the result data, remove it from the ApiResult object, modify it and push it back in
+		// We want to give our consumers URLs right in the results, without further processing.
+		// The parent's extractRowInfo() is private, so change the rows it wrote, in place. The
+		// result is shared with every other module in the query: touch only this module's rows.
 		$prop = array_flip( $params['prop'] );
 		$result = $this->getResult();
-		$resultData = $this->getResult()->getResultData( [ 'query', $this->getModuleName() ] );
-		$result->reset();
-		$rows = $resultData ?: [];
-		foreach ( $rows as &$row ) {
-			if ( is_array( $row ) ) {
-				if ( isset( $row[ 'pageid' ] ) && !empty( $row[ 'pageid' ] ) && isset( $prop[ 'url' ] ) ) {
-					$title = $this->titleFactory->newFromID( $row[ 'pageid' ] );
-					$row[ 'url' ] = $title ? $title->getFullURL() : '';
-				}
-				unset( $row[ 'type' ], $row[ 'action' ] );
-				$result->addValue( [ 'query', $this->getModuleName() ], null, $row );
+		$path = [ 'query', $this->getModuleName() ];
+		foreach ( $result->getResultData( $path ) ?: [] as $index => $row ) {
+			if ( !is_array( $row ) ) {
+				// Metadata, not a log row
+				continue;
+			}
+			$rowPath = [ ...$path, $index ];
+			$result->removeValue( $rowPath, 'type' );
+			$result->removeValue( $rowPath, 'action' );
+			if ( !empty( $row['pageid'] ) && isset( $prop['url'] ) ) {
+				$title = $this->titleFactory->newFromID( $row['pageid'] );
+				// The row is already in the result and continuation is already set, so a
+				// full result must not cost the row its URL.
+				$result->addValue(
+					$rowPath, 'url', $title ? $title->getFullURL() : '', ApiResult::NO_SIZE_CHECK
+				);
 			}
 		}
 	}
