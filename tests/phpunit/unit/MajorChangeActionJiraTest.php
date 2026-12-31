@@ -168,7 +168,7 @@ class MajorChangeActionJiraTest extends MediaWikiUnitTestCase {
 		$action = TestingAccessWrapper::newFromObject( $this->newAction( $factory ) );
 
 		$this->expectException( \InvalidArgumentException::class );
-		$action->performJiraIssueRequest( 'KZ-1/../../myself' );
+		$action->getJiraIssueRequest( 'KZ-1/../../myself' );
 	}
 
 	public function testEmptyKeyMakesNoRequest() {
